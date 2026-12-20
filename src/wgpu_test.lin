@@ -191,6 +191,22 @@ fun TestErrorTypesAndFormatting(t: ^testing.Test) {
 	t.Assert(statusErr.ToString().Contains("no compatible GPU"))
 }
 
+fun AdapterStateMessage(rawState: *ffi.CVoid) -> String {
+	let state = rawState as *AdapterRequestState
+	let len = unsafe state[0].messageLen as I64
+	if len <= 0 { return "" }
+	let dst = unsafe { rawState as *U8 + OffsetOf[AdapterRequestState]("message") as USize }
+	unsafe ffi.StringFromBytes(dst, len)
+}
+
+fun DeviceStateMessage(rawState: *ffi.CVoid) -> String {
+	let state = rawState as *DeviceRequestState
+	let len = unsafe state[0].messageLen as I64
+	if len <= 0 { return "" }
+	let dst = unsafe { rawState as *U8 + OffsetOf[DeviceRequestState]("message") as USize }
+	unsafe ffi.StringFromBytes(dst, len)
+}
+
 @Test
 fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	// Exercise adapter request C callback trampoline without requiring a native DLL.
@@ -198,42 +214,77 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	defer {
 		unsafe ffi.Free(adapterStateBuf)
 	}
+	unsafe {
+		(adapterStateBuf as *AdapterRequestState)[0].done = atomic.U32.New(0)
+	}
 	let msgView = AllocStringView("no vulkan driver")
-	defer FreeStringView(msgView)
 
 	let adapterCb = ffi.CFunc.Of(OnRequestAdapterCallback)
 	unsafe {
 		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterStateBuf), .None)
 	}
+	// Free the C callback's message storage BEFORE reading: the callback must have
+	// copied the PassedWithoutOwnership message into callback state synchronously.
+	FreeStringView(msgView)
 	let aState = adapterStateBuf as *AdapterRequestState
-	t.Equal(unsafe aState[0].done, 1 as U32)
+	t.Equal(unsafe aState[0].done.Load(), 1 as U32)
 	t.Equal(unsafe aState[0].status, WGPURequestAdapterStatus_Unavailable)
-	let aMsg = StringViewToString(WGPUStringView{
-		data: unsafe aState[0].messageData
-		length: unsafe aState[0].messageLen
-	})
-	t.Equal(aMsg, "no vulkan driver")
+	t.Equal(AdapterStateMessage(adapterStateBuf), "no vulkan driver")
 
 	// Exercise device request C callback trampoline.
 	let deviceStateBuf = unsafe ffi.AllocBytes(SizeOf[DeviceRequestState]())
 	defer {
 		unsafe ffi.Free(deviceStateBuf)
 	}
+	unsafe {
+		(deviceStateBuf as *DeviceRequestState)[0].done = atomic.U32.New(0)
+	}
 	let devMsg = AllocStringView("device limit exceeded")
-	defer FreeStringView(devMsg)
-
 	let deviceCb = ffi.CFunc.Of(OnRequestDeviceCallback)
 	unsafe {
 		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceStateBuf), .None)
 	}
+	FreeStringView(devMsg)
 	let dState = deviceStateBuf as *DeviceRequestState
-	t.Equal(unsafe dState[0].done, 1 as U32)
+	t.Equal(unsafe dState[0].done.Load(), 1 as U32)
 	t.Equal(unsafe dState[0].status, WGPURequestDeviceStatus_Error)
-	let dMsg = StringViewToString(WGPUStringView{
-		data: unsafe dState[0].messageData
-		length: unsafe dState[0].messageLen
-	})
-	t.Equal(dMsg, "device limit exceeded")
+	t.Equal(DeviceStateMessage(deviceStateBuf), "device limit exceeded")
+
+	// NUL-terminated (WGPU_STRLEN) callback messages are copied too.
+	let nulStateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+	defer {
+		unsafe ffi.Free(nulStateBuf)
+	}
+	unsafe {
+		(nulStateBuf as *AdapterRequestState)[0].done = atomic.U32.New(0)
+	}
+	let cstr = unsafe ffi.ToCString("nul-terminated-wgpu-error")
+	unsafe {
+		adapterCb(WGPURequestAdapterStatus_Error, .None, NullTerminatedStringView(.Some(cstr)), .Some(nulStateBuf), .None)
+		ffi.Free(cstr as *ffi.CVoid)
+	}
+	t.Equal(AdapterStateMessage(nulStateBuf), "nul-terminated-wgpu-error")
+
+	// Overlong callback messages are truncated safely into fixed callback storage.
+	let longStateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+	defer {
+		unsafe ffi.Free(longStateBuf)
+	}
+	unsafe {
+		(longStateBuf as *AdapterRequestState)[0].done = atomic.U32.New(0)
+	}
+	var big = ""
+	var i: I64 = 0
+	for i < 1500 {
+		big = big + "x"
+		i += 1
+	}
+	let bigView = AllocStringView(big)
+	unsafe {
+		adapterCb(WGPURequestAdapterStatus_Error, .None, bigView, .Some(longStateBuf), .None)
+	}
+	FreeStringView(bigView)
+	t.Equal(AdapterStateMessage(longStateBuf).Len(), CALLBACK_MESSAGE_CAP)
 }
 
 @Test
@@ -284,6 +335,64 @@ fun TestLibraryResolutionAndMissingLibraryGracefulError(t: ^testing.Test) {
 				inst.Release()
 			}
 			.Err(e) => t.Fail("Instance.Create failed despite IsAvailable(): " + e.ToString())
+		}
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+fun HostSystemLibraryPath() -> String {
+	"kernel32.dll"
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun HostSystemLibraryPath() -> String {
+	"/usr/lib/libSystem.B.dylib"
+}
+
+@When(BuildTarget.OS != .Windows && BuildTarget.OS != .MacOS)
+fun HostSystemLibraryPath() -> String {
+	"libc.so.6"
+}
+
+@Test
+fun TestLoaderContinuesPastSymbolMiss(t: ^testing.Test) {
+	let bad = HostSystemLibraryPath()
+	let cands = CandidateLibraryPaths(bad)
+	match LoadApi(bad) {
+		.Ok(api) => {
+			// If wgpu_native is installed, the loader must have skipped the symbol-less
+			// first candidate and succeeded on a later candidate.
+			t.Assert(api.LibraryPath() != bad)
+		}
+		.Err(err) => {
+			// No wgpu_native installed: loader must have tried every remaining candidate
+			// after the first candidate opened without the required symbols.
+			t.Equal(err.code, ERR_SYMBOL_NOT_FOUND)
+			t.Assert(err.message.Contains(cands[cands.Len() - 1]))
+		}
+	}
+}
+
+@Test
+fun TestConcurrentDefaultLoader(t: ^testing.Test) {
+	let tasks: List[Task[I64]] = []
+	var i: I64 = 0
+	for i < 8 {
+		tasks.Push(spawn {
+			match LoadApi("") {
+				.Ok(api) => api.Handle() as USize as I64
+				.Err(_) => 0
+			}
+		})
+		i += 1
+	}
+	var first: I64 = -1
+	for tk in tasks {
+		let h = tk.Join()
+		if first == -1 {
+			first = h
+		} else {
+			t.Equal(h, first)
 		}
 	}
 }
