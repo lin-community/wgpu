@@ -396,3 +396,23 @@ fun TestConcurrentDefaultLoader(t: ^testing.Test) {
 		}
 	}
 }
+
+@Test
+fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
+	if !IsAvailable() { return }
+	let before = LoadedLibraryPath()
+	match LoadLibraryFrom("") {
+		.Ok(_) => {}
+		.Err(e) => {
+			t.Fail("LoadLibraryFrom empty failed: " + e.ToString())
+			return
+		}
+	}
+	t.Assert(LoadedLibraryPath().Len() > 0)
+	t.Equal(LoadedLibraryPath(), before)
+	// Cached API must remain usable after replacing the default handle.
+	match LoadApi("") {
+		.Ok(api) => t.Assert(api.LibraryPath().Len() > 0)
+		.Err(e) => t.Fail("LoadApi after LoadLibraryFrom failed: " + e.ToString())
+	}
+}
