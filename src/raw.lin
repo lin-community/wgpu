@@ -2,6 +2,7 @@
 
 import std.ffi
 import std.os
+import core.atomic
 
 pub const ERR_LIBRARY_NOT_FOUND: I32 = -1
 pub const ERR_SYMBOL_NOT_FOUND: I32 = -2
@@ -2491,16 +2492,24 @@ fun LoadApiFromHandle(handle: *ffi.CVoid, path: String) -> ^Api ! LoadError {
 }
 
 unsafe var gDefaultApi: ?^Api = .None
+unsafe var gApiLoadLock: atomic.Bool = atomic.Bool.New(false)
 
-/// Loads the shared library (using cached default when `overridePath` is empty).
-pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
-	if overridePath == "" {
-		if let .Some(cached) = unsafe gDefaultApi {
-			return .Ok(cached)
+fun AcquireApiLoadLock() {
+	unsafe {
+		for !gApiLoadLock.CompareExchange(false, true) {
 		}
 	}
-	let candidates = CandidateLibraryPaths(overridePath)
+}
+
+fun ReleaseApiLoadLock() {
+	unsafe {
+		gApiLoadLock.Store(false)
+	}
+}
+
+fun LoadApiFromCandidates(candidates: List[String], cacheDefault: Bool) -> ^Api ! LoadError {
 	var tried = ""
+	var firstOpenedErr: ?LoadError = .None
 	var i: I64 = 0
 	for i < candidates.Len() {
 		let cand = candidates[i]
@@ -2511,7 +2520,7 @@ pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
 		if let .Some(handle) = DynOpen(cand) {
 			match LoadApiFromHandle(handle, cand) {
 				.Ok(api) => {
-					if overridePath == "" {
+					if cacheDefault {
 						unsafe {
 							gDefaultApi = .Some(api)
 						}
@@ -2520,20 +2529,46 @@ pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
 				}
 				.Err(err) => {
 					DynClose(handle)
-					return .Err(err)
+					if let .None = firstOpenedErr {
+						firstOpenedErr = .Some(err)
+					}
 				}
 			}
 		}
 		i += 1
 	}
+	if let .Some(err) = firstOpenedErr {
+		return .Err(LoadError.New(err.code, err.message + " (tried: " + tried + ")"))
+	}
 	.Err(LoadError.New(ERR_LIBRARY_NOT_FOUND, "unable to load wgpu_native shared library (tried: " + tried + "); set LIN_WGPU_LIB"))
+}
+
+/// Loads the shared library (using cached default when `overridePath` is empty).
+pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
+	if overridePath == "" {
+		AcquireApiLoadLock()
+		defer {
+			ReleaseApiLoadLock()
+		}
+		if let .Some(cached) = unsafe gDefaultApi {
+			return .Ok(cached)
+		}
+		return LoadApiFromCandidates(CandidateLibraryPaths(""), true)
+	}
+	LoadApiFromCandidates(CandidateLibraryPaths(overridePath), false)
 }
 
 /// Explicitly loads the shared library from `path` and sets it as the default backend.
 pub fun LoadLibraryFrom(path: String) -> Unit ! LoadError {
 	let api = try LoadApi(path)
+	AcquireApiLoadLock()
+	let old = unsafe gDefaultApi
 	unsafe {
 		gDefaultApi = .Some(api)
+	}
+	ReleaseApiLoadLock()
+	if let .Some(prev) = old {
+		DynClose(prev.handle)
 	}
 	.Ok(.())
 }
@@ -2548,10 +2583,13 @@ pub fun IsAvailable() -> Bool {
 
 /// Returns the loaded library path, or `""` if not loaded yet.
 pub fun LoadedLibraryPath() -> String {
-	match unsafe gDefaultApi {
+	AcquireApiLoadLock()
+	let path = match unsafe gDefaultApi {
 		.Some(api) => api.path
 		.None => ""
 	}
+	ReleaseApiLoadLock()
+	path
 }
 
 def Api {

@@ -10,6 +10,9 @@ Raw bindings (`src/raw.lin`) are generated directly from the standard WebGPU C h
 - **Idiomatic `defer` Resource Management**: `Instance`, `Adapter`, `Device`, `Queue`, `Buffer`, `ShaderModule`, `CommandEncoder`, and `CommandBuffer` all provide idempotent `Release()` methods designed for Lin's `defer`.
 - **Safe `WGPUStringView` Helpers**: `EmptyStringView`, `NullTerminatedStringView`, `StringViewFromPtr`, `StringViewToString` (supporting both explicit non-NUL-terminated slices and `WGPU_STRLEN`), and `AllocStringView`/`FreeStringView`.
 - **Structured Error Handling**: `WgpuError` wraps dynamic library load errors (`ERR_LIBRARY_NOT_FOUND` / `ERR_SYMBOL_NOT_FOUND`), released-handle guards (`ERR_OBJECT_RELEASED`), argument validation, and native WebGPU status codes.
+- **Callback Safety**: async request callbacks copy `WGPUStringView` messages into callback-owned inline buffers before returning (`PassedWithoutOwnership`), use `WGPUCallbackMode_AllowProcessEvents` with atomic completion/abandon handoff, and avoid freeing pending state while a callback may still fire.
+- **Instance Lifetime**: `Adapter` retains its owning `Instance`; releasing the instance while an adapter is still in use is reported as `ERR_OBJECT_RELEASED` instead of calling into a dangling pointer.
+- **Resilient Loader**: candidate search continues past a library that opens but lacks required symbols; the default backend is lazily loaded behind a spinlock, and `LoadLibraryFrom` closes the previous handle.
 
 ## Regenerating Raw Bindings
 
