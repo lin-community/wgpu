@@ -1,0 +1,1018 @@
+//! Idiomatic high-level Lin wrappers for WebGPU (`wgpu-native`) built on `bindgen`-generated `src/raw.lin`.
+
+import std.ffi
+
+// --- WebGPU Sentinel Constants ---
+
+/// Sentinel length for `WGPUStringView` indicating a NUL-terminated C string (`SIZE_MAX`).
+pub const WGPU_STRLEN_VALUE: USize = -(1 as ISize) as USize
+
+/// Sentinel byte size extending to the end of a buffer (`UINT64_MAX`).
+pub const WGPU_WHOLE_SIZE_VALUE: U64 = 0xFFFFFFFFFFFFFFFF
+
+/// Sentinel value indicating an unspecified 32-bit limit (`UINT32_MAX`).
+pub const WGPU_LIMIT_U32_UNDEFINED_VALUE: U32 = 0xFFFFFFFF
+
+/// Sentinel value indicating an unspecified 64-bit limit (`UINT64_MAX`).
+pub const WGPU_LIMIT_U64_UNDEFINED_VALUE: U64 = 0xFFFFFFFFFFFFFFFF
+
+pub const WGPU_FALSE_VALUE: WGPUBool = 0
+pub const WGPU_TRUE_VALUE: WGPUBool = 1
+
+// --- Binding Error Codes ---
+
+// Note: ERR_LIBRARY_NOT_FOUND (-1) and ERR_SYMBOL_NOT_FOUND (-2) are generated in `src/raw.lin`.
+
+pub const ERR_OBJECT_RELEASED: I32 = -3
+pub const ERR_INVALID_ARGUMENT: I32 = -4
+pub const ERR_CREATION_FAILED: I32 = -5
+pub const ERR_ADAPTER_REQUEST_FAILED: I32 = -6
+pub const ERR_DEVICE_REQUEST_FAILED: I32 = -7
+pub const ERR_OPERATION_FAILED: I32 = -8
+
+/// Returns a human-readable symbolic name for a `wgpu` binding error code.
+pub fun ErrorCodeName(code: I32) -> String {
+	match code {
+		-1 => "ERR_LIBRARY_NOT_FOUND"
+		-2 => "ERR_SYMBOL_NOT_FOUND"
+		-3 => "ERR_OBJECT_RELEASED"
+		-4 => "ERR_INVALID_ARGUMENT"
+		-5 => "ERR_CREATION_FAILED"
+		-6 => "ERR_ADAPTER_REQUEST_FAILED"
+		-7 => "ERR_DEVICE_REQUEST_FAILED"
+		-8 => "ERR_OPERATION_FAILED"
+		_ => "ERR_UNKNOWN"
+	}
+}
+
+/// Returns a human-readable name for a `WGPUBackendType` value.
+pub fun BackendTypeName(backend: WGPUBackendType) -> String {
+	match backend {
+		0 => "Undefined"
+		1 => "Null"
+		2 => "WebGPU"
+		3 => "D3D11"
+		4 => "D3D12"
+		5 => "Metal"
+		6 => "Vulkan"
+		7 => "OpenGL"
+		8 => "OpenGLES"
+		_ => "Unknown"
+	}
+}
+
+/// Returns a human-readable name for a `WGPUAdapterType` value.
+pub fun AdapterTypeName(adapterType: WGPUAdapterType) -> String {
+	match adapterType {
+		1 => "DiscreteGPU"
+		2 => "IntegratedGPU"
+		3 => "CPU"
+		4 => "Unknown"
+		_ => "Unknown"
+	}
+}
+
+/// Returns a human-readable name for a `WGPURequestAdapterStatus` value.
+pub fun RequestAdapterStatusName(status: WGPURequestAdapterStatus) -> String {
+	match status {
+		1 => "Success"
+		2 => "CallbackCancelled"
+		3 => "Unavailable"
+		4 => "Error"
+		_ => "Unknown"
+	}
+}
+
+/// Returns a human-readable name for a `WGPURequestDeviceStatus` value.
+pub fun RequestDeviceStatusName(status: WGPURequestDeviceStatus) -> String {
+	match status {
+		1 => "Success"
+		2 => "CallbackCancelled"
+		3 => "Error"
+		_ => "Unknown"
+	}
+}
+
+/// Returns a human-readable name for a `WGPUBufferMapState` value.
+pub fun BufferMapStateName(state: WGPUBufferMapState) -> String {
+	match state {
+		1 => "Unmapped"
+		2 => "Pending"
+		3 => "Mapped"
+		_ => "Unknown"
+	}
+}
+
+/// Structured error returned by `wgpu` loader, object creation, and GPU operations.
+pub struct WgpuError {
+	pub code: I32
+	pub status: I32
+	pub message: String
+}
+
+def WgpuError {
+	/// Constructs a binding error with an explicit error code and message.
+	pub fun New(code: I32, message: String) -> WgpuError {
+		WgpuError{ code: code; status: 0; message: message }
+	}
+
+	/// Wraps a dynamic library `LoadError` into a `WgpuError`.
+
+	pub fun FromLoadError(err: LoadError) -> WgpuError {
+		WgpuError{ code: err.code; status: 0; message: err.message }
+	}
+
+	/// Constructs an error carrying a native WebGPU status code.
+
+	pub fun FromStatus(code: I32, status: I32, message: String) -> WgpuError {
+		WgpuError{ code: code; status: status; message: message }
+	}
+
+	/// Returns `true` if the `wgpu_native` shared library could not be loaded.
+
+	pub fun IsLibraryMissing(self) -> Bool {
+		self.code == ERR_LIBRARY_NOT_FOUND
+	}
+
+	/// Returns `true` if an operation was attempted on an already-released handle.
+
+	pub fun IsObjectReleased(self) -> Bool {
+		self.code == ERR_OBJECT_RELEASED
+	}
+
+	/// Formats the error as a readable diagnostic string.
+
+	pub fun ToString(self) -> String {
+		let name = ErrorCodeName(self.code)
+		if self.status != 0 {
+			return name + "(" + I64ToString(self.code as I64) + ", status=" + I64ToString(self.status as I64) + "): " + self.message
+		}
+		name + "(" + I64ToString(self.code as I64) + "): " + self.message
+	}
+}
+
+// --- WGPUStringView Helpers ---
+
+/// Returns an empty `WGPUStringView` (`{ NULL, 0 }`).
+pub fun EmptyStringView() -> WGPUStringView {
+	WGPUStringView{ data: .None; length: 0 }
+}
+
+/// Constructs a NUL-terminated `WGPUStringView` (`{ ptr, WGPU_STRLEN_VALUE }`).
+pub fun NullTerminatedStringView(ptr: ?*U8) -> WGPUStringView {
+	match ptr {
+		.Some(p) => WGPUStringView{ data: .Some(p); length: WGPU_STRLEN_VALUE }
+		.None => EmptyStringView()
+	}
+}
+
+/// Constructs an explicitly sized `WGPUStringView` from a pointer and byte length.
+pub fun StringViewFromPtr(ptr: ?*U8, length: USize) -> WGPUStringView {
+	match ptr {
+		.Some(p) => WGPUStringView{ data: .Some(p); length: length }
+		.None => EmptyStringView()
+	}
+}
+
+/// Converts a `WGPUStringView` (either explicit-length or `WGPU_STRLEN` NUL-terminated) into a Lin `String`.
+pub fun StringViewToString(view: WGPUStringView) -> String {
+	match view.data {
+		.None => ""
+		.Some(ptr) => {
+			if view.length == 0 { return "" }
+			if view.length == WGPU_STRLEN_VALUE { return unsafe ffi.StringFromC(ptr) }
+			unsafe ffi.StringFromBytes(ptr, view.length as I64)
+		}
+	}
+}
+
+/// Allocates an unmanaged UTF-8 buffer for `s` and returns a `WGPUStringView` referencing it.
+/// Must be paired with `FreeStringView` (for empty strings, no allocation is performed).
+pub fun AllocStringView(s: String) -> WGPUStringView {
+	let n = s.Len()
+	if n <= 0 { return EmptyStringView() }
+	let cstr = unsafe ffi.ToCString(s)
+	WGPUStringView{ data: .Some(cstr); length: n as USize }
+}
+
+/// Releases the unmanaged buffer owned by a `WGPUStringView` created with `AllocStringView`.
+pub fun FreeStringView(view: WGPUStringView) {
+	if let .Some(ptr) = view.data {
+		unsafe ffi.Free(ptr as *ffi.CVoid)
+	}
+}
+
+// --- Descriptor & Info Helpers ---
+
+/// Constructs default `WGPURequestAdapterOptions` for adapter enumeration.
+pub fun DefaultRequestAdapterOptions(powerPreference: WGPUPowerPreference, backendType: WGPUBackendType, forceFallback: Bool) -> WGPURequestAdapterOptions {
+	let fallback: WGPUBool = if forceFallback { WGPU_TRUE_VALUE } else { WGPU_FALSE_VALUE }
+	WGPURequestAdapterOptions{
+		nextInChain: .None
+		featureLevel: WGPUFeatureLevel_Core
+		powerPreference: powerPreference
+		forceFallbackAdapter: fallback
+		backendType: backendType
+		compatibleSurface: .None
+	}
+}
+
+/// Constructs a `WGPUBufferDescriptor` with the given label, byte size, usage bitmask, and mapping flag.
+pub fun MakeBufferDescriptor(label: WGPUStringView, size: U64, usage: WGPUBufferUsage, mappedAtCreation: Bool) -> WGPUBufferDescriptor {
+	let mapped: WGPUBool = if mappedAtCreation { WGPU_TRUE_VALUE } else { WGPU_FALSE_VALUE }
+	WGPUBufferDescriptor{
+		nextInChain: .None
+		label: label
+		usage: usage
+		size: size
+		mappedAtCreation: mapped
+	}
+}
+
+/// Owned snapshot of `WGPUAdapterInfo` strings and hardware metadata.
+pub struct AdapterInfo {
+	pub vendor: String
+	pub architecture: String
+	pub device: String
+	pub description: String
+	pub backendType: WGPUBackendType
+	pub adapterType: WGPUAdapterType
+	pub vendorID: U32
+	pub deviceID: U32
+}
+
+def AdapterInfo {
+	/// Formats a concise one-line summary of the adapter.
+	pub fun ToString(self) -> String {
+		let name = if self.device != "" { self.device } else { self.description }
+		name + " (" + BackendTypeName(self.backendType) + ", " + AdapterTypeName(self.adapterType) + ")"
+	}
+}
+
+// --- Internal Helpers ---
+
+fun LoadWgpuApi(libPath: String) -> ^Api ! WgpuError {
+	match LoadApi(libPath) {
+		.Ok(api) => .Ok(api)
+		.Err(e) => .Err(WgpuError.FromLoadError(e))
+	}
+}
+
+@ReprC
+struct AdapterRequestState {
+	done: U32
+	status: WGPURequestAdapterStatus
+	adapter: WGPUAdapter
+	messageData: ?*U8
+	messageLen: USize
+}
+
+@ReprC
+struct DeviceRequestState {
+	done: U32
+	status: WGPURequestDeviceStatus
+	device: WGPUDevice
+	messageData: ?*U8
+	messageLen: USize
+}
+
+fun OnRequestAdapterCallback(status: WGPURequestAdapterStatus, adapter: WGPUAdapter, message: WGPUStringView, userdata1: ?*ffi.CVoid, userdata2: ?*ffi.CVoid) {
+	_ = userdata2
+	if let .Some(rawState) = userdata1 {
+		let state = rawState as *AdapterRequestState
+		unsafe {
+			state[0].status = status
+			state[0].adapter = adapter
+			state[0].messageData = message.data
+			state[0].messageLen = message.length
+			state[0].done = 1
+		}
+	}
+}
+
+fun OnRequestDeviceCallback(status: WGPURequestDeviceStatus, device: WGPUDevice, message: WGPUStringView, userdata1: ?*ffi.CVoid, userdata2: ?*ffi.CVoid) {
+	_ = userdata2
+	if let .Some(rawState) = userdata1 {
+		let state = rawState as *DeviceRequestState
+		unsafe {
+			state[0].status = status
+			state[0].device = device
+			state[0].messageData = message.data
+			state[0].messageLen = message.length
+			state[0].done = 1
+		}
+	}
+}
+
+// --- Instance ---
+
+struct InstanceState {
+	api: ^Api
+	raw: WGPUInstance
+}
+
+/// Top-level WebGPU instance handle. Release with `defer inst.Release()`.
+pub struct Instance {
+	state: ^InstanceState
+}
+
+def Instance {
+	/// Creates a WebGPU instance using the default `wgpu_native` shared library resolution.
+	pub fun Create() -> Instance ! WgpuError {
+		Instance.CreateWithLibrary("")
+	}
+
+	/// Creates a WebGPU instance using an explicit `wgpu_native` library path (or default if empty).
+
+	pub fun CreateWithLibrary(libPath: String) -> Instance ! WgpuError {
+		let api = try LoadWgpuApi(libPath)
+		let desc = WGPUInstanceDescriptor{
+			nextInChain: .None
+			requiredFeatureCount: 0
+			requiredFeatures: .None
+			requiredLimits: .None
+		}
+		let raw = api.wgpuCreateInstance(.Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Instance{ state: box InstanceState{ api: api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuCreateInstance returned null"))
+		}
+	}
+
+	/// Returns `true` if this instance has not been released.
+
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUInstance` handle.
+
+	pub fun Raw(self) -> WGPUInstance {
+		self.state.raw
+	}
+
+	/// Processes pending asynchronous WebGPU events on this instance.
+
+	pub fun ProcessEvents(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuInstanceProcessEvents(self.state.raw)
+		}
+	}
+
+	/// Requests a GPU adapter matching `options`.
+
+	pub fun RequestAdapter(self, options: WGPURequestAdapterOptions) -> Adapter ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		let stateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+		defer {
+			unsafe ffi.Free(stateBuf)
+		}
+		let cbInfo = WGPURequestAdapterCallbackInfo{
+			nextInChain: .None
+			mode: WGPUCallbackMode_AllowSpontaneous
+			callback: .Some(ffi.CFunc.Of(OnRequestAdapterCallback))
+			userdata1: .Some(stateBuf)
+			userdata2: .None
+		}
+		_ = self.state.api.wgpuInstanceRequestAdapter(self.state.raw, .Some(unsafe &options), cbInfo)
+
+		let state = stateBuf as *AdapterRequestState
+		var polls: I32 = 0
+		for unsafe state[0].done == 0 && polls < 1024 {
+			self.state.api.wgpuInstanceProcessEvents(self.state.raw)
+			polls += 1
+		}
+
+		let done = unsafe state[0].done
+		let status = unsafe state[0].status
+		let adapter = unsafe state[0].adapter
+		let msg = StringViewToString(WGPUStringView{
+			data: unsafe state[0].messageData
+			length: unsafe state[0].messageLen
+		})
+
+		if done == 0 {
+			return .Err(WgpuError.New(ERR_ADAPTER_REQUEST_FAILED, "adapter request did not complete"))
+		}
+		if status != WGPURequestAdapterStatus_Success {
+			let detail = if msg != "" { msg } else { RequestAdapterStatusName(status) }
+			return .Err(WgpuError.FromStatus(ERR_ADAPTER_REQUEST_FAILED, status, detail))
+		}
+		match adapter {
+			.Some(_) => .Ok(Adapter{
+				state: box AdapterState{ api: self.state.api; instance: self.state.raw; raw: adapter }
+			})
+			.None => .Err(WgpuError.New(ERR_ADAPTER_REQUEST_FAILED, "adapter request succeeded with null adapter"))
+		}
+	}
+
+	/// Requests a default high-performance GPU adapter.
+
+	pub fun RequestDefaultAdapter(self) -> Adapter ! WgpuError {
+		let opts = DefaultRequestAdapterOptions(WGPUPowerPreference_HighPerformance, WGPUBackendType_Undefined, false)
+		self.RequestAdapter(opts)
+	}
+
+	/// Releases the underlying `WGPUInstance`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuInstanceRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Adapter ---
+
+struct AdapterState {
+	api: ^Api
+	instance: WGPUInstance
+	raw: WGPUAdapter
+}
+
+/// Physical GPU adapter handle. Release with `defer adapter.Release()`.
+pub struct Adapter {
+	state: ^AdapterState
+}
+
+def Adapter {
+	/// Returns `true` if this adapter has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUAdapter` handle.
+
+	pub fun Raw(self) -> WGPUAdapter {
+		self.state.raw
+	}
+
+	/// Queries hardware and driver metadata for this adapter.
+
+	pub fun GetInfo(self) -> AdapterInfo ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "adapter has been released"))
+		}
+		let infoBuf = unsafe ffi.AllocBytes(SizeOf[WGPUAdapterInfo]())
+		defer {
+			unsafe ffi.Free(infoBuf)
+		}
+		let infoPtr = infoBuf as *WGPUAdapterInfo
+		let status = self.state.api.wgpuAdapterGetInfo(self.state.raw, .Some(infoPtr))
+		if status != WGPUStatus_Success {
+			return .Err(WgpuError.FromStatus(ERR_OPERATION_FAILED, status, "wgpuAdapterGetInfo failed"))
+		}
+		let rawInfo = unsafe infoPtr[0]
+		let out = AdapterInfo{
+			vendor: StringViewToString(rawInfo.vendor)
+			architecture: StringViewToString(rawInfo.architecture)
+			device: StringViewToString(rawInfo.device)
+			description: StringViewToString(rawInfo.description)
+			backendType: rawInfo.backendType
+			adapterType: rawInfo.adapterType
+			vendorID: rawInfo.vendorID
+			deviceID: rawInfo.deviceID
+		}
+		self.state.api.wgpuAdapterInfoFreeMembers(rawInfo)
+		.Ok(out)
+	}
+
+	/// Requests a logical `Device` from this adapter.
+
+	pub fun RequestDevice(self, label: String) -> Device ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "adapter has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+
+		let stateBuf = unsafe ffi.AllocBytes(SizeOf[DeviceRequestState]())
+		defer {
+			unsafe ffi.Free(stateBuf)
+		}
+
+		let desc = WGPUDeviceDescriptor{
+			nextInChain: .None
+			label: labelView
+			requiredFeatureCount: 0
+			requiredFeatures: .None
+			requiredLimits: .None
+			defaultQueue: WGPUQueueDescriptor{ nextInChain: .None; label: EmptyStringView() }
+			deviceLostCallbackInfo: WGPUDeviceLostCallbackInfo{
+			nextInChain: .None
+			mode: WGPUCallbackMode_AllowSpontaneous
+			callback: .None
+			userdata1: .None
+			userdata2: .None
+		}
+			uncapturedErrorCallbackInfo: WGPUUncapturedErrorCallbackInfo{
+			nextInChain: .None
+			callback: .None
+			userdata1: .None
+			userdata2: .None
+		}
+		}
+
+		let cbInfo = WGPURequestDeviceCallbackInfo{
+			nextInChain: .None
+			mode: WGPUCallbackMode_AllowSpontaneous
+			callback: .Some(ffi.CFunc.Of(OnRequestDeviceCallback))
+			userdata1: .Some(stateBuf)
+			userdata2: .None
+		}
+		_ = self.state.api.wgpuAdapterRequestDevice(self.state.raw, .Some(unsafe &desc), cbInfo)
+
+		let state = stateBuf as *DeviceRequestState
+		var polls: I32 = 0
+		for unsafe state[0].done == 0 && polls < 1024 {
+			if let .Some(_) = self.state.instance {
+				self.state.api.wgpuInstanceProcessEvents(self.state.instance)
+			}
+			polls += 1
+		}
+
+		let done = unsafe state[0].done
+		let status = unsafe state[0].status
+		let device = unsafe state[0].device
+		let msg = StringViewToString(WGPUStringView{
+			data: unsafe state[0].messageData
+			length: unsafe state[0].messageLen
+		})
+
+		if done == 0 {
+			return .Err(WgpuError.New(ERR_DEVICE_REQUEST_FAILED, "device request did not complete"))
+		}
+		if status != WGPURequestDeviceStatus_Success {
+			let detail = if msg != "" { msg } else { RequestDeviceStatusName(status) }
+			return .Err(WgpuError.FromStatus(ERR_DEVICE_REQUEST_FAILED, status, detail))
+		}
+		match device {
+			.Some(_) => .Ok(Device{ state: box DeviceState{ api: self.state.api; raw: device } })
+			.None => .Err(WgpuError.New(ERR_DEVICE_REQUEST_FAILED, "device request succeeded with null device"))
+		}
+	}
+
+	/// Releases the underlying `WGPUAdapter`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuAdapterRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Device ---
+
+struct DeviceState {
+	api: ^Api
+	raw: WGPUDevice
+}
+
+/// Logical WebGPU device handle. Release with `defer device.Release()`.
+pub struct Device {
+	state: ^DeviceState
+}
+
+def Device {
+	/// Returns `true` if this device has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUDevice` handle.
+
+	pub fun Raw(self) -> WGPUDevice {
+		self.state.raw
+	}
+
+	/// Retrieves the default command submission `Queue` for this device.
+
+	pub fun GetQueue(self) -> Queue ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		let raw = self.state.api.wgpuDeviceGetQueue(self.state.raw)
+		match raw {
+			.Some(_) => .Ok(Queue{ state: box QueueState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceGetQueue returned null"))
+		}
+	}
+
+	/// Creates a GPU `Buffer` with the specified label, byte size, usage bitmask, and initial mapping state.
+
+	pub fun CreateBuffer(self, label: String, size: U64, usage: WGPUBufferUsage, mappedAtCreation: Bool) -> Buffer ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		if usage == WGPUBufferUsage_None {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "buffer usage must not be WGPUBufferUsage_None"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = MakeBufferDescriptor(labelView, size, usage, mappedAtCreation)
+		let raw = self.state.api.wgpuDeviceCreateBuffer(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Buffer{ state: box BufferState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateBuffer returned null"))
+		}
+	}
+
+	/// Compiles a WGSL shader source string into a `ShaderModule`.
+
+	pub fun CreateShaderModuleWGSL(self, label: String, wgslCode: String) -> ShaderModule ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		if wgslCode == "" {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "WGSL shader source must not be empty"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let codeView = AllocStringView(wgslCode)
+		defer FreeStringView(codeView)
+
+		let wgslSource = WGPUShaderSourceWGSL{
+			chain: WGPUChainedStruct{ next: .None; sType: WGPUSType_ShaderSourceWGSL }
+			code: codeView
+		}
+		let desc = WGPUShaderModuleDescriptor{
+			nextInChain: .Some((unsafe &wgslSource) as *WGPUChainedStruct)
+			label: labelView
+		}
+		let raw = self.state.api.wgpuDeviceCreateShaderModule(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(ShaderModule{ state: box ShaderModuleState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateShaderModule returned null"))
+		}
+	}
+
+	/// Creates a `CommandEncoder` for recording GPU commands.
+
+	pub fun CreateCommandEncoder(self, label: String) -> CommandEncoder ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = WGPUCommandEncoderDescriptor{ nextInChain: .None; label: labelView }
+		let raw = self.state.api.wgpuDeviceCreateCommandEncoder(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(CommandEncoder{ state: box CommandEncoderState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateCommandEncoder returned null"))
+		}
+	}
+
+	/// Explicitly destroys the device before releasing its handle.
+
+	pub fun Destroy(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuDeviceDestroy(self.state.raw)
+		}
+	}
+
+	/// Releases the underlying `WGPUDevice`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuDeviceRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Queue ---
+
+struct QueueState {
+	api: ^Api
+	raw: WGPUQueue
+}
+
+/// WebGPU command submission queue. Release with `defer queue.Release()`.
+pub struct Queue {
+	state: ^QueueState
+}
+
+def Queue {
+	/// Returns `true` if this queue has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUQueue` handle.
+
+	pub fun Raw(self) -> WGPUQueue {
+		self.state.raw
+	}
+
+	/// Schedules a byte upload from `data` into `buffer` at `offset`.
+
+	pub fun WriteBuffer(self, buffer: Buffer, offset: U64, data: List[U8]) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		if !buffer.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "target buffer has been released"))
+		}
+		let len = data.Len()
+		if len == 0 { return .Ok(.()) }
+		fixed (data) {
+			let ptr: ?*ffi.CVoid = .Some((unsafe data.AsPtr()) as *ffi.CVoid)
+			self.state.api.wgpuQueueWriteBuffer(self.state.raw, buffer.state.raw, offset, ptr, len as USize)
+		}
+		.Ok(.())
+	}
+
+	/// Submits a list of finished command buffers to the GPU queue.
+
+	pub fun Submit(self, commands: List[CommandBuffer]) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		let count = commands.Len()
+		if count == 0 {
+			self.state.api.wgpuQueueSubmit(self.state.raw, 0, .None)
+			return .Ok(.())
+		}
+		let rawBuf = unsafe ffi.AllocBytes(count * SizeOf[WGPUCommandBuffer]())
+		defer {
+			unsafe ffi.Free(rawBuf)
+		}
+		let arr = rawBuf as *WGPUCommandBuffer
+		var i: I64 = 0
+		for i < count {
+			if !commands[i].IsValid() {
+				return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command buffer in submit list has been released"))
+			}
+			unsafe {
+				arr[i] = commands[i].state.raw
+			}
+			i += 1
+		}
+		self.state.api.wgpuQueueSubmit(self.state.raw, count as USize, .Some(arr))
+		.Ok(.())
+	}
+
+	/// Submits a single finished command buffer to the GPU queue.
+
+	pub fun SubmitOne(self, command: CommandBuffer) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		if !command.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command buffer has been released"))
+		}
+		let rawCmd = command.state.raw
+		self.state.api.wgpuQueueSubmit(self.state.raw, 1, .Some(unsafe &rawCmd))
+		.Ok(.())
+	}
+
+	/// Releases the underlying `WGPUQueue`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuQueueRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Buffer ---
+
+struct BufferState {
+	api: ^Api
+	raw: WGPUBuffer
+}
+
+/// WebGPU GPU buffer handle. Release with `defer buffer.Release()`.
+pub struct Buffer {
+	state: ^BufferState
+}
+
+def Buffer {
+	/// Returns `true` if this buffer has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUBuffer` handle.
+
+	pub fun Raw(self) -> WGPUBuffer {
+		self.state.raw
+	}
+
+	/// Returns the size of this buffer in bytes (or `0` if released).
+
+	pub fun Size(self) -> U64 {
+		if !self.IsValid() { return 0 }
+		self.state.api.wgpuBufferGetSize(self.state.raw)
+	}
+
+	/// Returns the `WGPUBufferUsage` bitmask of this buffer (or `WGPUBufferUsage_None` if released).
+
+	pub fun Usage(self) -> WGPUBufferUsage {
+		if !self.IsValid() { return WGPUBufferUsage_None }
+		self.state.api.wgpuBufferGetUsage(self.state.raw)
+	}
+
+	/// Returns the current `WGPUBufferMapState` of this buffer.
+
+	pub fun MapState(self) -> WGPUBufferMapState {
+		if !self.IsValid() { return WGPUBufferMapState_Unmapped }
+		self.state.api.wgpuBufferGetMapState(self.state.raw)
+	}
+
+	/// Unmaps a previously mapped buffer.
+
+	pub fun Unmap(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBufferUnmap(self.state.raw)
+		}
+	}
+
+	/// Explicitly destroys the GPU memory backing this buffer.
+
+	pub fun Destroy(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBufferDestroy(self.state.raw)
+		}
+	}
+
+	/// Releases the underlying `WGPUBuffer`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBufferRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- ShaderModule ---
+
+struct ShaderModuleState {
+	api: ^Api
+	raw: WGPUShaderModule
+}
+
+/// Compiled WebGPU shader module handle. Release with `defer shader.Release()`.
+pub struct ShaderModule {
+	state: ^ShaderModuleState
+}
+
+def ShaderModule {
+	/// Returns `true` if this shader module has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUShaderModule` handle.
+
+	pub fun Raw(self) -> WGPUShaderModule {
+		self.state.raw
+	}
+
+	/// Releases the underlying `WGPUShaderModule`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuShaderModuleRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- CommandEncoder & CommandBuffer ---
+
+struct CommandEncoderState {
+	api: ^Api
+	raw: WGPUCommandEncoder
+}
+
+/// WebGPU command encoder handle. Release with `defer encoder.Release()`.
+pub struct CommandEncoder {
+	state: ^CommandEncoderState
+}
+
+def CommandEncoder {
+	/// Returns `true` if this command encoder has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUCommandEncoder` handle.
+
+	pub fun Raw(self) -> WGPUCommandEncoder {
+		self.state.raw
+	}
+
+	/// Encodes a GPU-to-GPU buffer copy command.
+
+	pub fun CopyBufferToBuffer(self, src: Buffer, srcOffset: U64, dst: Buffer, dstOffset: U64, size: U64) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		if !src.IsValid() || !dst.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "source or destination buffer has been released"))
+		}
+		self.state.api.wgpuCommandEncoderCopyBufferToBuffer(self.state.raw, src.state.raw, srcOffset, dst.state.raw, dstOffset, size)
+		.Ok(.())
+	}
+
+	/// Encodes a zero-fill command over `[offset, offset + size)` in `buffer`.
+
+	pub fun ClearBuffer(self, buffer: Buffer, offset: U64, size: U64) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		if !buffer.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "target buffer has been released"))
+		}
+		self.state.api.wgpuCommandEncoderClearBuffer(self.state.raw, buffer.state.raw, offset, size)
+		.Ok(.())
+	}
+
+	/// Finishes recording and produces a submittable `CommandBuffer`.
+
+	pub fun Finish(self, label: String) -> CommandBuffer ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = WGPUCommandBufferDescriptor{ nextInChain: .None; label: labelView }
+		let raw = self.state.api.wgpuCommandEncoderFinish(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(CommandBuffer{ state: box CommandBufferState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuCommandEncoderFinish returned null"))
+		}
+	}
+
+	/// Releases the underlying `WGPUCommandEncoder`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuCommandEncoderRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+struct CommandBufferState {
+	api: ^Api
+	raw: WGPUCommandBuffer
+}
+
+/// Recorded WebGPU command buffer handle. Release with `defer cmd.Release()`.
+pub struct CommandBuffer {
+	state: ^CommandBufferState
+}
+
+def CommandBuffer {
+	/// Returns `true` if this command buffer has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUCommandBuffer` handle.
+
+	pub fun Raw(self) -> WGPUCommandBuffer {
+		self.state.raw
+	}
+
+	/// Releases the underlying `WGPUCommandBuffer`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuCommandBufferRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}

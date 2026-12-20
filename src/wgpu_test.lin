@@ -1,0 +1,289 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.ffi
+import std.testing
+
+@Test
+fun TestConstantsBitflagsAndNames(t: ^testing.Test) {
+	// Buffer usage bitflags (64-bit WGPUFlags)
+	t.Equal(WGPUBufferUsage_None, 0 as U64)
+	t.Equal(WGPUBufferUsage_MapRead, 1 as U64)
+	t.Equal(WGPUBufferUsage_MapWrite, 2 as U64)
+	t.Equal(WGPUBufferUsage_CopySrc, 4 as U64)
+	t.Equal(WGPUBufferUsage_CopyDst, 8 as U64)
+	t.Equal(WGPUBufferUsage_Index, 16 as U64)
+	t.Equal(WGPUBufferUsage_Vertex, 32 as U64)
+	t.Equal(WGPUBufferUsage_Uniform, 64 as U64)
+	t.Equal(WGPUBufferUsage_Storage, 128 as U64)
+	t.Equal(WGPUBufferUsage_Indirect, 256 as U64)
+	t.Equal(WGPUBufferUsage_QueryResolve, 512 as U64)
+
+	let combined = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc
+	t.Equal(combined, 140 as U64)
+
+	// Enum & sentinel constants
+	t.Equal(WGPUSType_ShaderSourceWGSL, 2)
+	t.Equal(WGPUCallbackMode_AllowSpontaneous, 3)
+	t.Equal(WGPUStatus_Success, 1)
+	t.Equal(WGPURequestAdapterStatus_Success, 1)
+	t.Equal(WGPURequestDeviceStatus_Success, 1)
+	t.Equal(WGPU_WHOLE_SIZE_VALUE, 0xFFFFFFFFFFFFFFFF as U64)
+	t.Equal(WGPU_LIMIT_U32_UNDEFINED_VALUE, 0xFFFFFFFF as U32)
+	t.Equal(WGPU_LIMIT_U64_UNDEFINED_VALUE, 0xFFFFFFFFFFFFFFFF as U64)
+	t.Assert(WGPU_STRLEN_VALUE > 0)
+
+	// Symbolic name helpers
+	t.Equal(ErrorCodeName(ERR_LIBRARY_NOT_FOUND), "ERR_LIBRARY_NOT_FOUND")
+	t.Equal(ErrorCodeName(ERR_SYMBOL_NOT_FOUND), "ERR_SYMBOL_NOT_FOUND")
+	t.Equal(ErrorCodeName(ERR_OBJECT_RELEASED), "ERR_OBJECT_RELEASED")
+	t.Equal(ErrorCodeName(ERR_INVALID_ARGUMENT), "ERR_INVALID_ARGUMENT")
+	t.Equal(ErrorCodeName(ERR_CREATION_FAILED), "ERR_CREATION_FAILED")
+	t.Equal(ErrorCodeName(ERR_ADAPTER_REQUEST_FAILED), "ERR_ADAPTER_REQUEST_FAILED")
+	t.Equal(ErrorCodeName(ERR_DEVICE_REQUEST_FAILED), "ERR_DEVICE_REQUEST_FAILED")
+	t.Equal(ErrorCodeName(ERR_OPERATION_FAILED), "ERR_OPERATION_FAILED")
+	t.Equal(ErrorCodeName(-999), "ERR_UNKNOWN")
+
+	t.Equal(BackendTypeName(WGPUBackendType_Vulkan), "Vulkan")
+	t.Equal(BackendTypeName(WGPUBackendType_D3D12), "D3D12")
+	t.Equal(BackendTypeName(WGPUBackendType_Metal), "Metal")
+	t.Equal(BackendTypeName(99), "Unknown")
+
+	t.Equal(AdapterTypeName(WGPUAdapterType_DiscreteGPU), "DiscreteGPU")
+	t.Equal(AdapterTypeName(WGPUAdapterType_IntegratedGPU), "IntegratedGPU")
+	t.Equal(AdapterTypeName(WGPUAdapterType_CPU), "CPU")
+	t.Equal(AdapterTypeName(99), "Unknown")
+
+	t.Equal(RequestAdapterStatusName(WGPURequestAdapterStatus_Success), "Success")
+	t.Equal(RequestAdapterStatusName(WGPURequestAdapterStatus_Unavailable), "Unavailable")
+	t.Equal(RequestDeviceStatusName(WGPURequestDeviceStatus_Success), "Success")
+	t.Equal(RequestDeviceStatusName(WGPURequestDeviceStatus_Error), "Error")
+	t.Equal(BufferMapStateName(WGPUBufferMapState_Unmapped), "Unmapped")
+	t.Equal(BufferMapStateName(WGPUBufferMapState_Mapped), "Mapped")
+}
+
+@Test
+fun TestStructAbiLayouts(t: ^testing.Test) {
+	let ptrSize = SizeOf[USize]()
+
+	// WGPUStringView: { data: ?*U8, length: USize }
+	t.Equal(SizeOf[WGPUStringView](), 2 * ptrSize)
+	t.Equal(OffsetOf[WGPUStringView]("data"), 0)
+	t.Equal(OffsetOf[WGPUStringView]("length"), ptrSize)
+
+	// WGPUChainedStruct: { next: ?*WGPUChainedStruct, sType: WGPUSType }
+	t.Equal(OffsetOf[WGPUChainedStruct]("next"), 0)
+	t.Equal(OffsetOf[WGPUChainedStruct]("sType"), ptrSize)
+
+	// WGPUShaderSourceWGSL begins with WGPUChainedStruct
+	t.Equal(OffsetOf[WGPUShaderSourceWGSL]("chain"), 0)
+	t.Assert(OffsetOf[WGPUShaderSourceWGSL]("code") >= SizeOf[WGPUChainedStruct]())
+
+	// WGPUBufferDescriptor layout checks
+	t.Equal(OffsetOf[WGPUBufferDescriptor]("nextInChain"), 0)
+	t.Equal(OffsetOf[WGPUBufferDescriptor]("label"), ptrSize)
+	t.Assert(SizeOf[WGPUBufferDescriptor]() >= 3 * ptrSize + 16)
+
+	// Callback info structs
+	t.Equal(OffsetOf[WGPURequestAdapterCallbackInfo]("nextInChain"), 0)
+	t.Equal(OffsetOf[WGPURequestDeviceCallbackInfo]("nextInChain"), 0)
+}
+
+@Test
+fun TestStringViewHelpers(t: ^testing.Test) {
+	// Empty view
+	let empty = EmptyStringView()
+	t.Equal(empty.length, 0 as USize)
+	t.Equal(StringViewToString(empty), "")
+
+	// Null pointer with explicit non-zero length safely returns ""
+	t.Equal(StringViewToString(StringViewFromPtr(.None, 16)), "")
+	t.Equal(StringViewToString(NullTerminatedStringView(.None)), "")
+
+	// Explicit-length non-NUL-terminated slice and NUL-terminated view
+	let raw = unsafe ffi.ToCString("hello-webgpu-extra")
+	defer {
+		unsafe ffi.Free(raw as *ffi.CVoid)
+	}
+	let nulView = NullTerminatedStringView(.Some(raw))
+	t.Equal(nulView.length, WGPU_STRLEN_VALUE)
+	t.Equal(StringViewToString(nulView), "hello-webgpu-extra")
+
+	let prefixView = StringViewFromPtr(.Some(raw), 5)
+	t.Equal(StringViewToString(prefixView), "hello")
+
+	let zeroView = StringViewFromPtr(.Some(raw), 0)
+	t.Equal(StringViewToString(zeroView), "")
+
+	// AllocStringView / FreeStringView round-trips (empty, ASCII, UTF-8)
+	let allocEmpty = AllocStringView("")
+	t.Equal(allocEmpty.length, 0 as USize)
+	t.Equal(StringViewToString(allocEmpty), "")
+	FreeStringView(allocEmpty)
+
+	let allocAscii = AllocStringView("compute-buffer")
+	defer FreeStringView(allocAscii)
+	t.Equal(allocAscii.length, 14 as USize)
+	t.Equal(StringViewToString(allocAscii), "compute-buffer")
+
+	let allocUtf8 = AllocStringView("着色器-wgsl")
+	defer FreeStringView(allocUtf8)
+	t.Equal(StringViewToString(allocUtf8), "着色器-wgsl")
+}
+
+@Test
+fun TestDescriptorsAndAdapterInfo(t: ^testing.Test) {
+	let opts = DefaultRequestAdapterOptions(WGPUPowerPreference_LowPower, WGPUBackendType_Vulkan, true)
+	t.Equal(opts.featureLevel, WGPUFeatureLevel_Core)
+	t.Equal(opts.powerPreference, WGPUPowerPreference_LowPower)
+	t.Equal(opts.backendType, WGPUBackendType_Vulkan)
+	t.Equal(opts.forceFallbackAdapter, WGPU_TRUE_VALUE)
+
+	let label = AllocStringView("staging")
+	defer FreeStringView(label)
+	let bufDesc = MakeBufferDescriptor(label, 1024, WGPUBufferUsage_CopySrc | WGPUBufferUsage_MapWrite, true)
+	t.Equal(bufDesc.size, 1024 as U64)
+	t.Equal(bufDesc.usage, WGPUBufferUsage_CopySrc | WGPUBufferUsage_MapWrite)
+	t.Equal(bufDesc.mappedAtCreation, WGPU_TRUE_VALUE)
+	t.Equal(StringViewToString(bufDesc.label), "staging")
+
+	let info = AdapterInfo{
+		vendor: "NVIDIA"
+		architecture: "Ada"
+		device: "RTX 4090"
+		description: "Discrete GPU"
+		backendType: WGPUBackendType_Vulkan
+		adapterType: WGPUAdapterType_DiscreteGPU
+		vendorID: 0x10DE
+		deviceID: 0x2684
+	}
+	t.Equal(info.ToString(), "RTX 4090 (Vulkan, DiscreteGPU)")
+
+	let fallbackInfo = AdapterInfo{
+		vendor: ""
+		architecture: ""
+		device: ""
+		description: "Software Adapter"
+		backendType: WGPUBackendType_D3D12
+		adapterType: WGPUAdapterType_CPU
+		vendorID: 0
+		deviceID: 0
+	}
+	t.Equal(fallbackInfo.ToString(), "Software Adapter (D3D12, CPU)")
+}
+
+@Test
+fun TestErrorTypesAndFormatting(t: ^testing.Test) {
+	let missing = WgpuError.FromLoadError(LoadError.New(ERR_LIBRARY_NOT_FOUND, "missing wgpu_native"))
+	t.Assert(missing.IsLibraryMissing())
+	t.Assert(!missing.IsObjectReleased())
+	t.Assert(missing.ToString().Contains("ERR_LIBRARY_NOT_FOUND"))
+	t.Assert(missing.ToString().Contains("missing wgpu_native"))
+
+	let released = WgpuError.New(ERR_OBJECT_RELEASED, "device already released")
+	t.Assert(released.IsObjectReleased())
+	t.Assert(!released.IsLibraryMissing())
+	t.Assert(released.ToString().Contains("ERR_OBJECT_RELEASED"))
+
+	let statusErr = WgpuError.FromStatus(ERR_ADAPTER_REQUEST_FAILED, WGPURequestAdapterStatus_Unavailable, "no compatible GPU")
+	t.Equal(statusErr.code, ERR_ADAPTER_REQUEST_FAILED)
+	t.Equal(statusErr.status, WGPURequestAdapterStatus_Unavailable)
+	t.Assert(statusErr.ToString().Contains("status=3"))
+	t.Assert(statusErr.ToString().Contains("no compatible GPU"))
+}
+
+@Test
+fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
+	// Exercise adapter request C callback trampoline without requiring a native DLL.
+	let adapterStateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+	defer {
+		unsafe ffi.Free(adapterStateBuf)
+	}
+	let msgView = AllocStringView("no vulkan driver")
+	defer FreeStringView(msgView)
+
+	let adapterCb = ffi.CFunc.Of(OnRequestAdapterCallback)
+	unsafe {
+		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterStateBuf), .None)
+	}
+	let aState = adapterStateBuf as *AdapterRequestState
+	t.Equal(unsafe aState[0].done, 1 as U32)
+	t.Equal(unsafe aState[0].status, WGPURequestAdapterStatus_Unavailable)
+	let aMsg = StringViewToString(WGPUStringView{
+		data: unsafe aState[0].messageData
+		length: unsafe aState[0].messageLen
+	})
+	t.Equal(aMsg, "no vulkan driver")
+
+	// Exercise device request C callback trampoline.
+	let deviceStateBuf = unsafe ffi.AllocBytes(SizeOf[DeviceRequestState]())
+	defer {
+		unsafe ffi.Free(deviceStateBuf)
+	}
+	let devMsg = AllocStringView("device limit exceeded")
+	defer FreeStringView(devMsg)
+
+	let deviceCb = ffi.CFunc.Of(OnRequestDeviceCallback)
+	unsafe {
+		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceStateBuf), .None)
+	}
+	let dState = deviceStateBuf as *DeviceRequestState
+	t.Equal(unsafe dState[0].done, 1 as U32)
+	t.Equal(unsafe dState[0].status, WGPURequestDeviceStatus_Error)
+	let dMsg = StringViewToString(WGPUStringView{
+		data: unsafe dState[0].messageData
+		length: unsafe dState[0].messageLen
+	})
+	t.Equal(dMsg, "device limit exceeded")
+}
+
+@Test
+fun TestLibraryResolutionAndMissingLibraryGracefulError(t: ^testing.Test) {
+	let win = ResolveLibraryCandidates("C:\\custom\\wgpu_native.dll", "libwgpu_native.dll", "windows")
+	t.Assert(win.Len() >= 3)
+	t.Equal(win[0], "C:\\custom\\wgpu_native.dll")
+	t.Equal(win[1], "libwgpu_native.dll")
+	t.Equal(win[2], "wgpu_native.dll")
+
+	let mac = ResolveLibraryCandidates("", "/custom/libwgpu_native.dylib", "macos")
+	t.Assert(mac.Len() >= 2)
+	t.Equal(mac[0], "/custom/libwgpu_native.dylib")
+	t.Equal(mac[1], "libwgpu_native.dylib")
+
+	let linux = ResolveLibraryCandidates("", "", "linux")
+	t.Assert(linux.Len() >= 2)
+	t.Equal(linux[0], "libwgpu_native.so")
+
+	let cands = CandidateLibraryPaths("custom_override_wgpu.dll")
+	t.Assert(cands.Len() >= 1)
+	t.Equal(cands[0], "custom_override_wgpu.dll")
+
+	// Missing explicit library path must return a structured ERR_LIBRARY_NOT_FOUND error.
+	match Instance.CreateWithLibrary("nonexistent_wgpu_native_xyz_999.dll") {
+		.Ok(inst) => {
+			inst.Release()
+			t.Fail("expected missing library error")
+		}
+		.Err(err) => {
+			t.Assert(err.IsLibraryMissing())
+			t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains("LIN_WGPU_LIB"))
+		}
+	}
+
+	// IsAvailable() must never panic regardless of whether wgpu_native is installed.
+	let avail = IsAvailable()
+	if avail {
+		t.Assert(LoadedLibraryPath().Len() > 0)
+		match Instance.Create() {
+			.Ok(inst) => {
+				t.Assert(inst.IsValid())
+				inst.ProcessEvents()
+				inst.Release()
+				t.Assert(!inst.IsValid())
+				// Double release is idempotent.
+				inst.Release()
+			}
+			.Err(e) => t.Fail("Instance.Create failed despite IsAvailable(): " + e.ToString())
+		}
+	}
+}
