@@ -570,18 +570,18 @@ def Adapter {
 			requiredLimits: .None
 			defaultQueue: WGPUQueueDescriptor{ nextInChain: .None; label: EmptyStringView() }
 			deviceLostCallbackInfo: WGPUDeviceLostCallbackInfo{
-			nextInChain: .None
-			mode: WGPUCallbackMode_AllowSpontaneous
-			callback: .None
-			userdata1: .None
-			userdata2: .None
-		}
+				nextInChain: .None
+				mode: WGPUCallbackMode_AllowSpontaneous
+				callback: .None
+				userdata1: .None
+				userdata2: .None
+			}
 			uncapturedErrorCallbackInfo: WGPUUncapturedErrorCallbackInfo{
-			nextInChain: .None
-			callback: .None
-			userdata1: .None
-			userdata2: .None
-		}
+				nextInChain: .None
+				callback: .None
+				userdata1: .None
+				userdata2: .None
+			}
 		}
 
 		let cbInfo = WGPURequestDeviceCallbackInfo{

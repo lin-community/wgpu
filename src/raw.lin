@@ -2,7 +2,6 @@
 
 import std.ffi
 import std.os
-import core.atomic
 
 pub const ERR_LIBRARY_NOT_FOUND: I32 = -1
 pub const ERR_SYMBOL_NOT_FOUND: I32 = -2
@@ -157,12 +156,18 @@ pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: 
 }
 
 /// Returns candidate shared library paths for the current host, honoring `LIN_WGPU_LIB`.
+/// An explicit non-empty `overridePath` is used exclusively (no env/default fallback).
 pub fun CandidateLibraryPaths(overridePath: String) -> List[String] {
+	if overridePath != "" {
+		let list: List[String] = []
+		AppendUnique(list, overridePath)
+		return list
+	}
 	let envPath = match os.LookupEnv("LIN_WGPU_LIB") {
 		.Some(v) => v
 		.None => ""
 	}
-	ResolveLibraryCandidates(overridePath, envPath, HostOsName())
+	ResolveLibraryCandidates("", envPath, HostOsName())
 }
 
 pub const WGPUBufferUsage_None: U64 = 0
@@ -2492,22 +2497,41 @@ fun LoadApiFromHandle(handle: *ffi.CVoid, path: String) -> ^Api ! LoadError {
 }
 
 unsafe var gDefaultApi: ?^Api = .None
-unsafe var gApiLoadLock: atomic.Bool = atomic.Bool.New(false)
+// Retired handles stay mapped until process exit to eliminate hot-swap use-after-free.
+unsafe var gRetiredHandles: List[*ffi.CVoid] = []
+// Channel semaphore: token present means locked, empty means unlocked.
+let gLoadLock: Channel[Bool] = Channel[Bool].New(1)
+let gLoadReleaseSignal: Channel[Bool] = Channel[Bool].New(1)
 
-fun AcquireApiLoadLock() {
-	unsafe {
-		for !gApiLoadLock.CompareExchange(false, true) {
+fun AcquireLoadLock() {
+	for true {
+		match gLoadLock.TrySend(true) {
+			.Ok => {
+				return
+			}
+			.Full => {
+				_ = <-gLoadReleaseSignal
+			}
+			.Closed => {
+				panic "dynamic loader lock channel closed"
+			}
 		}
 	}
 }
 
-fun ReleaseApiLoadLock() {
+fun ReleaseLoadLock() {
+	_ = <-gLoadLock
+	_ = gLoadReleaseSignal.TrySend(true)
+}
+
+fun RetireHandle(handle: *ffi.CVoid) {
 	unsafe {
-		gApiLoadLock.Store(false)
+		gRetiredHandles.Push(handle)
 	}
 }
 
-fun LoadApiFromCandidates(candidates: List[String], cacheDefault: Bool) -> ^Api ! LoadError {
+/// Caller must hold the loader lock.
+fun LoadApiFromCandidatesLocked(candidates: List[String], cacheDefault: Bool) -> ^Api ! LoadError {
 	var tried = ""
 	var firstOpenedErr: ?LoadError = .None
 	var i: I64 = 0
@@ -2528,6 +2552,7 @@ fun LoadApiFromCandidates(candidates: List[String], cacheDefault: Bool) -> ^Api 
 					return .Ok(api)
 				}
 				.Err(err) => {
+					// Freshly opened handle failed symbol resolution: close it, never publish.
 					DynClose(handle)
 					if let .None = firstOpenedErr {
 						firstOpenedErr = .Some(err)
@@ -2543,41 +2568,55 @@ fun LoadApiFromCandidates(candidates: List[String], cacheDefault: Bool) -> ^Api 
 	.Err(LoadError.New(ERR_LIBRARY_NOT_FOUND, "unable to load wgpu_native shared library (tried: " + tried + "); set LIN_WGPU_LIB"))
 }
 
-/// Loads the shared library (using cached default when `overridePath` is empty).
-pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
+/// Caller must hold the loader lock.
+fun LoadApiLocked(overridePath: String) -> ^Api ! LoadError {
 	if overridePath == "" {
-		AcquireApiLoadLock()
-		defer {
-			ReleaseApiLoadLock()
-		}
 		if let .Some(cached) = unsafe gDefaultApi {
 			return .Ok(cached)
 		}
-		return LoadApiFromCandidates(CandidateLibraryPaths(""), true)
+		return LoadApiFromCandidatesLocked(CandidateLibraryPaths(""), true)
 	}
-	LoadApiFromCandidates(CandidateLibraryPaths(overridePath), false)
+	LoadApiFromCandidatesLocked(CandidateLibraryPaths(overridePath), false)
+}
+
+/// Loads the shared library (using cached default when `overridePath` is empty).
+pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
+	LoadApiLocked(overridePath)
 }
 
 /// Explicitly loads the shared library from `path` and sets it as the default backend.
 pub fun LoadLibraryFrom(path: String) -> Unit ! LoadError {
-	// Always open a fresh uncached handle: LoadApi("") returns the cached ^Api,
-	// which would be double-closed when replacing gDefaultApi below.
-	let api = try LoadApiFromCandidates(CandidateLibraryPaths(path), false)
-	AcquireApiLoadLock()
-	let old = unsafe gDefaultApi
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
+	// Always open a fresh uncached handle: reusing the cached ^Api would retire the
+	// handle that remains active as the new default. Explicit non-empty paths resolve
+	// exclusively to that path; empty path searches env/default candidates.
+	let api = try LoadApiFromCandidatesLocked(CandidateLibraryPaths(path), false)
+	let prev = unsafe gDefaultApi
 	unsafe {
 		gDefaultApi = .Some(api)
 	}
-	ReleaseApiLoadLock()
-	if let .Some(prev) = old {
-		DynClose(prev.handle)
+	if let .Some(old) = prev {
+		// Never dlclose a replaced handle while callers may still hold cached function
+		// pointers; retain it for process lifetime and let the OS reclaim at exit.
+		RetireHandle(old.handle)
 	}
 	.Ok(.())
 }
 
 /// Returns `true` if a usable shared library can be loaded on this machine.
 pub fun IsAvailable() -> Bool {
-	match LoadApi("") {
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
+	match LoadApiLocked("") {
 		.Ok(_) => true
 		.Err(_) => false
 	}
@@ -2585,13 +2624,14 @@ pub fun IsAvailable() -> Bool {
 
 /// Returns the loaded library path, or `""` if not loaded yet.
 pub fun LoadedLibraryPath() -> String {
-	AcquireApiLoadLock()
-	let path = match unsafe gDefaultApi {
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
+	match unsafe gDefaultApi {
 		.Some(api) => api.path
 		.None => ""
 	}
-	ReleaseApiLoadLock()
-	path
 }
 
 def Api {

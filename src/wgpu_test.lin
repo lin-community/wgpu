@@ -416,3 +416,132 @@ fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
 		.Err(e) => t.Fail("LoadApi after LoadLibraryFrom failed: " + e.ToString())
 	}
 }
+
+@Test
+fun TestLoadLibraryFromMissingPathPreservesLoadedState(t: ^testing.Test) {
+	let wasAvailable = IsAvailable()
+	let beforePath = LoadedLibraryPath()
+	var firstHandle: USize = 0
+	if wasAvailable {
+		match LoadApi("") {
+			.Ok(api) => {
+				firstHandle = api.Handle() as USize
+			}
+			.Err(e) => {
+				t.Fail("cached LoadApi failed: " + e.ToString())
+				return
+			}
+		}
+	}
+	let missing = "nonexistent_wgpu_native_path_999.dylib"
+	match LoadLibraryFrom(missing) {
+		.Ok(_) => t.Fail("expected missing explicit library path to fail")
+		.Err(err) => {
+			t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains(missing))
+		}
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	t.Equal(IsAvailable(), wasAvailable)
+	if wasAvailable {
+		match LoadApi("") {
+			.Ok(api) => {
+				t.Equal(api.Handle() as USize, firstHandle)
+				t.Equal(api.LibraryPath(), beforePath)
+			}
+			.Err(e) => t.Fail("cached API lost after failed explicit load: " + e.ToString())
+		}
+	}
+	// Explicit LoadApi(non-empty) must also fail cleanly without changing cached state.
+	match LoadApi(missing) {
+		.Ok(_) => t.Fail("expected LoadApi missing path to fail")
+		.Err(err) => {
+			t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains(missing))
+		}
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	t.Equal(IsAvailable(), wasAvailable)
+}
+
+@Test
+fun TestLoadLibraryFromExplicitSymbolMissPreservesLoadedState(t: ^testing.Test) {
+	let bad = HostSystemLibraryPath()
+	let wasAvailable = IsAvailable()
+	let beforePath = LoadedLibraryPath()
+	match LoadLibraryFrom(bad) {
+		.Ok(_) => t.Fail("expected symbol-less explicit library to fail")
+		.Err(err) => t.Equal(err.code, ERR_SYMBOL_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	t.Equal(IsAvailable(), wasAvailable)
+}
+
+fun ConcurrentLoaderWorker(id: I64, wasAvailable: Bool, expectedPath: String, iters: I64) -> I64 {
+	var ok: I64 = 1
+	var j: I64 = 0
+	for j < iters {
+		let lane = id % 4
+		if lane == 0 {
+			match LoadApi("") {
+				.Ok(api) => {
+					if api.Handle() as USize as I64 == 0 {
+						ok = 0
+					}
+				}
+				.Err(_) => {
+					if wasAvailable {
+						ok = 0
+					}
+				}
+			}
+		} else if lane == 1 {
+			if wasAvailable {
+				match LoadLibraryFrom("") {
+					.Ok(_) => {}
+					.Err(_) => {
+						ok = 0
+					}
+				}
+			} else {
+				match LoadLibraryFrom("nonexistent_wgpu_concurrent_path.so") {
+					.Ok(_) => {
+						ok = 0
+					}
+					.Err(_) => {}
+				}
+			}
+		} else if lane == 2 {
+			if IsAvailable() != wasAvailable {
+				ok = 0
+			}
+		} else {
+			let p = LoadedLibraryPath()
+			if p != expectedPath {
+				ok = 0
+			}
+		}
+		j += 1
+	}
+	ok
+}
+
+@Test
+fun TestConcurrentLoaderOperationsRaceSafe(t: ^testing.Test) {
+	let wasAvailable = IsAvailable()
+	let expectedPath = LoadedLibraryPath()
+	let tasks: List[Task[I64]] = []
+	var i: I64 = 0
+	for i < 8 {
+		let id = i
+		let available = wasAvailable
+		let path = expectedPath
+		tasks.Push(spawn { ConcurrentLoaderWorker(id, available, path, 25) })
+		i += 1
+	}
+	for tk in tasks {
+		t.Equal(tk.Join(), 1)
+	}
+	t.Equal(LoadedLibraryPath(), expectedPath)
+	t.Equal(IsAvailable(), wasAvailable)
+}
