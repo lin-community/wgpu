@@ -136,9 +136,14 @@ fun AppendUnique(list: List[String], item: String) {
 }
 
 /// Returns ordered candidate shared library names/paths for `osName`.
+/// An explicit non-empty `overridePath` is returned exclusively (no env/default fallback);
+/// an empty `overridePath` resolves `envPath` followed by platform defaults.
 pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String] {
 	let list: List[String] = []
-	AppendUnique(list, overridePath)
+	if overridePath != "" {
+		AppendUnique(list, overridePath)
+		return list
+	}
 	AppendUnique(list, envPath)
 	if osName == "windows" {
 		AppendUnique(list, "wgpu_native.dll")

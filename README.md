@@ -12,7 +12,7 @@ Raw bindings (`src/raw.lin`) are generated directly from the standard WebGPU C h
 - **Structured Error Handling**: `WgpuError` wraps dynamic library load errors (`ERR_LIBRARY_NOT_FOUND` / `ERR_SYMBOL_NOT_FOUND`), released-handle guards (`ERR_OBJECT_RELEASED`), argument validation, and native WebGPU status codes.
 - **Callback Safety**: async request callbacks copy `WGPUStringView` messages into callback-owned inline buffers before returning (`PassedWithoutOwnership`), use `WGPUCallbackMode_AllowProcessEvents` with atomic completion/abandon handoff, and avoid freeing pending state while a callback may still fire.
 - **Instance Lifetime**: `Adapter` retains its owning `Instance`; releasing the instance while an adapter is still in use is reported as `ERR_OBJECT_RELEASED` instead of calling into a dangling pointer.
-- **Resilient Loader**: candidate search continues past a library that opens but lacks required symbols; the default backend is lazily loaded behind a spinlock, and `LoadLibraryFrom` closes the previous handle.
+- **Resilient Loader**: candidate search continues past a library that opens but lacks required symbols; loader state is serialized behind a module-level `Channel` semaphore, replaced handles are retired for process lifetime (never prematurely `dlclose`d) to prevent hot-swap use-after-free, and an explicit non-empty path (`LoadApi` / `LoadLibraryFrom` / `CandidateLibraryPaths`) resolves exclusively to that path with no env/default fallback while empty path preserves `LIN_WGPU_LIB` and platform default candidate search.
 
 ## Regenerating Raw Bindings
 
@@ -77,7 +77,7 @@ fun main() -> Unit ! wgpu.WgpuError {
 
 ## Environment Variables
 
-- `LIN_WGPU_LIB`: Optional explicit path to the `wgpu_native` shared library (takes precedence over platform defaults).
+- `LIN_WGPU_LIB`: Optional shared library path tried as the first candidate when no explicit override path is given, before platform defaults (explicit non-empty API paths bypass the environment variable).
 
 ## Development & Testing
 

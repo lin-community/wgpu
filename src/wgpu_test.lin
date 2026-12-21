@@ -1,6 +1,7 @@
 @file:When(BuildTarget.IS_TEST)
 
 import std.ffi
+import std.os
 import std.testing
 
 @Test
@@ -289,11 +290,17 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 
 @Test
 fun TestLibraryResolutionAndMissingLibraryGracefulError(t: ^testing.Test) {
-	let win = ResolveLibraryCandidates("C:\\custom\\wgpu_native.dll", "libwgpu_native.dll", "windows")
-	t.Assert(win.Len() >= 3)
-	t.Equal(win[0], "C:\\custom\\wgpu_native.dll")
-	t.Equal(win[1], "libwgpu_native.dll")
-	t.Equal(win[2], "wgpu_native.dll")
+	// Explicit non-empty overridePath is exact: no env/default candidates are appended.
+	let winExplicit = ResolveLibraryCandidates("C:\\custom\\wgpu_native.dll", "libwgpu_native.dll", "windows")
+	t.Equal(winExplicit.Len(), 1)
+	t.Equal(winExplicit[0], "C:\\custom\\wgpu_native.dll")
+
+	// Empty overridePath keeps env candidate followed by platform defaults.
+	let winEnv = ResolveLibraryCandidates("", "custom_override.dll", "windows")
+	t.Equal(winEnv.Len(), 3)
+	t.Equal(winEnv[0], "custom_override.dll")
+	t.Equal(winEnv[1], "wgpu_native.dll")
+	t.Equal(winEnv[2], "libwgpu_native.dll")
 
 	let mac = ResolveLibraryCandidates("", "/custom/libwgpu_native.dylib", "macos")
 	t.Assert(mac.Len() >= 2)
@@ -305,7 +312,7 @@ fun TestLibraryResolutionAndMissingLibraryGracefulError(t: ^testing.Test) {
 	t.Equal(linux[0], "libwgpu_native.so")
 
 	let cands = CandidateLibraryPaths("custom_override_wgpu.dll")
-	t.Assert(cands.Len() >= 1)
+	t.Equal(cands.Len(), 1)
 	t.Equal(cands[0], "custom_override_wgpu.dll")
 
 	// Missing explicit library path must return a structured ERR_LIBRARY_NOT_FOUND error.
@@ -354,21 +361,72 @@ fun HostSystemLibraryPath() -> String {
 	"libc.so.6"
 }
 
-@Test
-fun TestLoaderContinuesPastSymbolMiss(t: ^testing.Test) {
-	let bad = HostSystemLibraryPath()
-	let cands = CandidateLibraryPaths(bad)
-	match LoadApi(bad) {
+fun RestoreEnv(name: String, previous: ?String) {
+	match previous {
+		.Some(v) => {
+			_ = os.SetEnv(name, v)
+		}
+		.None => {
+			_ = os.UnsetEnv(name)
+		}
+	}
+}
+
+fun CheckLoaderContinuesPastSymbolMiss(t: ^testing.Test, bad: String) {
+	let previousEnv = os.LookupEnv("LIN_WGPU_LIB")
+	defer {
+		RestoreEnv("LIN_WGPU_LIB", previousEnv)
+	}
+	match os.SetEnv("LIN_WGPU_LIB", bad) {
+		.Ok(_) => {}
+		.Err(e) => {
+			t.Fail("SetEnv failed: " + e.ToString())
+			return
+		}
+	}
+	match os.LookupEnv("LIN_WGPU_LIB") {
+		.Some(v) => t.Equal(v, bad)
+		.None => t.Fail("LIN_WGPU_LIB was not set for loader fallback test")
+	}
+	// Empty path keeps candidate search: the env candidate (symbol-less system
+	// library) must not stop fallback to remaining default wgpu_native candidates.
+	let cands = CandidateLibraryPaths("")
+	t.Assert(cands.Len() >= 2)
+	t.Equal(cands[0], bad)
+	let lastCandidate = cands[cands.Len() - 1]
+	match LoadApi("") {
 		.Ok(api) => {
 			// If wgpu_native is installed, the loader must have skipped the symbol-less
-			// first candidate and succeeded on a later candidate.
+			// first candidate and succeeded on a later candidate (or used the cache).
 			t.Assert(api.LibraryPath() != bad)
 		}
 		.Err(err) => {
 			// No wgpu_native installed: loader must have tried every remaining candidate
 			// after the first candidate opened without the required symbols.
 			t.Equal(err.code, ERR_SYMBOL_NOT_FOUND)
-			t.Assert(err.message.Contains(cands[cands.Len() - 1]))
+			t.Assert(err.message.Contains(lastCandidate))
+		}
+	}
+}
+
+@Test
+fun TestLoaderContinuesPastSymbolMiss(t: ^testing.Test) {
+	let bad = HostSystemLibraryPath()
+	let beforeEnv = os.LookupEnv("LIN_WGPU_LIB")
+	CheckLoaderContinuesPastSymbolMiss(t, bad)
+	let afterEnv = os.LookupEnv("LIN_WGPU_LIB")
+	match beforeEnv {
+		.Some(v) => {
+			match afterEnv {
+				.Some(a) => t.Equal(a, v)
+				.None => t.Fail("LIN_WGPU_LIB was not restored after loader test")
+			}
+		}
+		.None => {
+			match afterEnv {
+				.None => {}
+				.Some(_) => t.Fail("LIN_WGPU_LIB leaked after loader test")
+			}
 		}
 	}
 }
