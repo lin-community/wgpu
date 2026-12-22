@@ -1,6 +1,8 @@
 @file:When(BuildTarget.IS_TEST)
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 import std.os
 import std.testing
 
@@ -101,9 +103,12 @@ fun TestStringViewHelpers(t: ^testing.Test) {
 	t.Equal(StringViewToString(NullTerminatedStringView(.None)), "")
 
 	// Explicit-length non-NUL-terminated slice and NUL-terminated view
-	let raw = unsafe ffi.ToCString("hello-webgpu-extra")
+	let raw = match sffi.ToCString("hello-webgpu-extra") {
+		.Some(p) => p
+		.None => panic "ToCString failed"
+	}
 	defer {
-		unsafe ffi.Free(raw as *ffi.CVoid)
+		unsafe alloc.Free(raw)
 	}
 	let nulView = NullTerminatedStringView(.Some(raw))
 	t.Equal(nulView.length, WGPU_STRLEN_VALUE)
@@ -129,6 +134,53 @@ fun TestStringViewHelpers(t: ^testing.Test) {
 	let allocUtf8 = AllocStringView("着色器-wgsl")
 	defer FreeStringView(allocUtf8)
 	t.Equal(StringViewToString(allocUtf8), "着色器-wgsl")
+}
+
+@Test
+fun TestInteriorNulAndZeroByteBoundaries(t: ^testing.Test) {
+	// Interior NUL cannot be represented as a NUL-terminated C string: wrappers must
+	// reject safely instead of truncating or reading past the buffer.
+	let nulView = AllocStringView("bad\0wgpu_native")
+	t.Equal(nulView.length, 0 as USize)
+	t.Equal(StringViewToString(nulView), "")
+	FreeStringView(nulView)
+
+	let onlyNul = AllocStringView("\0")
+	t.Equal(onlyNul.length, 0 as USize)
+	FreeStringView(onlyNul)
+
+	match sffi.ToCString("a\0b") {
+		.Some(p) => {
+			unsafe alloc.Free(p)
+			t.Fail("ToCString accepted interior NUL")
+		}
+		.None => {}
+	}
+
+	// Explicit zero-length views must never dereference their backing pointer.
+	let one = match sffi.ToCString("x") {
+		.Some(p) => p
+		.None => panic "ToCString failed"
+	}
+	defer {
+		unsafe alloc.Free(one)
+	}
+	t.Equal(StringViewToString(StringViewFromPtr(.Some(one), 0)), "")
+	t.Equal(StringViewToString(NullTerminatedStringView(.None)), "")
+
+	// Explicit loader paths containing NUL fail with a structured error and preserve state.
+	let wasAvailable = IsAvailable()
+	let beforePath = LoadedLibraryPath()
+	match LoadLibraryFrom("bad\0wgpu_native") {
+		.Ok(_) => t.Fail("expected interior-NUL library path to fail")
+		.Err(err) => t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	match LoadApi("bad\0wgpu_native") {
+		.Ok(_) => t.Fail("expected interior-NUL library path to fail")
+		.Err(err) => t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	t.Equal(IsAvailable(), wasAvailable)
 }
 
 @Test
@@ -197,7 +249,7 @@ fun AdapterStateMessage(rawState: *ffi.CVoid) -> String {
 	let len = unsafe state[0].messageLen as I64
 	if len <= 0 { return "" }
 	let dst = unsafe { rawState as *U8 + OffsetOf[AdapterRequestState]("message") as USize }
-	unsafe ffi.StringFromBytes(dst, len)
+	unsafe sffi.StringFromBytes(dst, len)
 }
 
 fun DeviceStateMessage(rawState: *ffi.CVoid) -> String {
@@ -205,74 +257,87 @@ fun DeviceStateMessage(rawState: *ffi.CVoid) -> String {
 	let len = unsafe state[0].messageLen as I64
 	if len <= 0 { return "" }
 	let dst = unsafe { rawState as *U8 + OffsetOf[DeviceRequestState]("message") as USize }
-	unsafe ffi.StringFromBytes(dst, len)
+	unsafe sffi.StringFromBytes(dst, len)
 }
 
 @Test
 fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	// Exercise adapter request C callback trampoline without requiring a native DLL.
-	let adapterStateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+	let adapterState = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
+		.Some(p) => p
+		.None => panic "adapter state allocation failed"
+	}
 	defer {
-		unsafe ffi.Free(adapterStateBuf)
+		unsafe alloc.Free(adapterState)
 	}
 	unsafe {
-		(adapterStateBuf as *AdapterRequestState)[0].done = atomic.U32.New(0)
+		adapterState[0].done = atomic.U32.New(0)
 	}
 	let msgView = AllocStringView("no vulkan driver")
 
 	let adapterCb = ffi.CFunc.Of(OnRequestAdapterCallback)
 	unsafe {
-		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterStateBuf), .None)
+		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterState as *ffi.CVoid), .None)
 	}
 	// Free the C callback's message storage BEFORE reading: the callback must have
 	// copied the PassedWithoutOwnership message into callback state synchronously.
 	FreeStringView(msgView)
-	let aState = adapterStateBuf as *AdapterRequestState
-	t.Equal(unsafe aState[0].done.Load(), 1 as U32)
-	t.Equal(unsafe aState[0].status, WGPURequestAdapterStatus_Unavailable)
-	t.Equal(AdapterStateMessage(adapterStateBuf), "no vulkan driver")
+	t.Equal(unsafe adapterState[0].done.Load(), 1 as U32)
+	t.Equal(unsafe adapterState[0].status, WGPURequestAdapterStatus_Unavailable)
+	t.Equal(AdapterStateMessage(adapterState as *ffi.CVoid), "no vulkan driver")
 
 	// Exercise device request C callback trampoline.
-	let deviceStateBuf = unsafe ffi.AllocBytes(SizeOf[DeviceRequestState]())
+	let deviceState = match unsafe alloc.TryAlloc[DeviceRequestState](1) {
+		.Some(p) => p
+		.None => panic "device state allocation failed"
+	}
 	defer {
-		unsafe ffi.Free(deviceStateBuf)
+		unsafe alloc.Free(deviceState)
 	}
 	unsafe {
-		(deviceStateBuf as *DeviceRequestState)[0].done = atomic.U32.New(0)
+		deviceState[0].done = atomic.U32.New(0)
 	}
 	let devMsg = AllocStringView("device limit exceeded")
 	let deviceCb = ffi.CFunc.Of(OnRequestDeviceCallback)
 	unsafe {
-		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceStateBuf), .None)
+		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceState as *ffi.CVoid), .None)
 	}
 	FreeStringView(devMsg)
-	let dState = deviceStateBuf as *DeviceRequestState
-	t.Equal(unsafe dState[0].done.Load(), 1 as U32)
-	t.Equal(unsafe dState[0].status, WGPURequestDeviceStatus_Error)
-	t.Equal(DeviceStateMessage(deviceStateBuf), "device limit exceeded")
+	t.Equal(unsafe deviceState[0].done.Load(), 1 as U32)
+	t.Equal(unsafe deviceState[0].status, WGPURequestDeviceStatus_Error)
+	t.Equal(DeviceStateMessage(deviceState as *ffi.CVoid), "device limit exceeded")
 
 	// NUL-terminated (WGPU_STRLEN) callback messages are copied too.
-	let nulStateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+	let nulState = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
+		.Some(p) => p
+		.None => panic "nul state allocation failed"
+	}
 	defer {
-		unsafe ffi.Free(nulStateBuf)
+		unsafe alloc.Free(nulState)
 	}
 	unsafe {
-		(nulStateBuf as *AdapterRequestState)[0].done = atomic.U32.New(0)
+		nulState[0].done = atomic.U32.New(0)
 	}
-	let cstr = unsafe ffi.ToCString("nul-terminated-wgpu-error")
+	let cstr = match sffi.ToCString("nul-terminated-wgpu-error") {
+		.Some(p) => p
+		.None => panic "ToCString failed"
+	}
 	unsafe {
-		adapterCb(WGPURequestAdapterStatus_Error, .None, NullTerminatedStringView(.Some(cstr)), .Some(nulStateBuf), .None)
-		ffi.Free(cstr as *ffi.CVoid)
+		adapterCb(WGPURequestAdapterStatus_Error, .None, NullTerminatedStringView(.Some(cstr)), .Some(nulState as *ffi.CVoid), .None)
+		alloc.Free(cstr)
 	}
-	t.Equal(AdapterStateMessage(nulStateBuf), "nul-terminated-wgpu-error")
+	t.Equal(AdapterStateMessage(nulState as *ffi.CVoid), "nul-terminated-wgpu-error")
 
 	// Overlong callback messages are truncated safely into fixed callback storage.
-	let longStateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+	let longState = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
+		.Some(p) => p
+		.None => panic "long state allocation failed"
+	}
 	defer {
-		unsafe ffi.Free(longStateBuf)
+		unsafe alloc.Free(longState)
 	}
 	unsafe {
-		(longStateBuf as *AdapterRequestState)[0].done = atomic.U32.New(0)
+		longState[0].done = atomic.U32.New(0)
 	}
 	var big = ""
 	var i: I64 = 0
@@ -282,10 +347,10 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	}
 	let bigView = AllocStringView(big)
 	unsafe {
-		adapterCb(WGPURequestAdapterStatus_Error, .None, bigView, .Some(longStateBuf), .None)
+		adapterCb(WGPURequestAdapterStatus_Error, .None, bigView, .Some(longState as *ffi.CVoid), .None)
 	}
 	FreeStringView(bigView)
-	t.Equal(AdapterStateMessage(longStateBuf).Len(), CALLBACK_MESSAGE_CAP)
+	t.Equal(AdapterStateMessage(longState as *ffi.CVoid).Len(), CALLBACK_MESSAGE_CAP)
 }
 
 @Test

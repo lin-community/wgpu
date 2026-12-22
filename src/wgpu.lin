@@ -1,6 +1,8 @@
 //! Idiomatic high-level Lin wrappers for WebGPU (`wgpu-native`) built on `bindgen`-generated `src/raw.lin`.
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 import std.time
 import core.atomic
 
@@ -182,8 +184,8 @@ pub fun StringViewToString(view: WGPUStringView) -> String {
 		.None => ""
 		.Some(ptr) => {
 			if view.length == 0 { return "" }
-			if view.length == WGPU_STRLEN_VALUE { return unsafe ffi.StringFromC(ptr) }
-			unsafe ffi.StringFromBytes(ptr, view.length as I64)
+			if view.length == WGPU_STRLEN_VALUE { return unsafe sffi.StringFromC(ptr) }
+			unsafe sffi.StringFromBytes(ptr, view.length as I64)
 		}
 	}
 }
@@ -193,14 +195,16 @@ pub fun StringViewToString(view: WGPUStringView) -> String {
 pub fun AllocStringView(s: String) -> WGPUStringView {
 	let n = s.Len()
 	if n <= 0 { return EmptyStringView() }
-	let cstr = unsafe ffi.ToCString(s)
-	WGPUStringView{ data: .Some(cstr); length: n as USize }
+	match sffi.ToCString(s) {
+		.Some(cstr) => WGPUStringView{ data: .Some(cstr); length: n as USize }
+		.None => EmptyStringView()
+	}
 }
 
 /// Releases the unmanaged buffer owned by a `WGPUStringView` created with `AllocStringView`.
 pub fun FreeStringView(view: WGPUStringView) {
 	if let .Some(ptr) = view.data {
-		unsafe ffi.Free(ptr as *ffi.CVoid)
+		unsafe alloc.Free(ptr)
 	}
 }
 
@@ -326,7 +330,7 @@ fun OnRequestAdapterCallback(status: WGPURequestAdapterStatus, adapter: WGPUAdap
 		}
 		if !(unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_COMPLETED)) {
 			// Main thread timed out and abandoned this pending state; reclaim it here.
-			unsafe ffi.Free(rawState)
+			unsafe alloc.Free(rawState)
 		}
 	}
 }
@@ -345,7 +349,7 @@ fun OnRequestDeviceCallback(status: WGPURequestDeviceStatus, device: WGPUDevice,
 		}
 		if !(unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_COMPLETED)) {
 			// Main thread timed out and abandoned this pending state; reclaim it here.
-			unsafe ffi.Free(rawState)
+			unsafe alloc.Free(rawState)
 		}
 	}
 }
@@ -413,11 +417,10 @@ def Instance {
 		if !self.IsValid() {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
 		}
-		let stateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
-		if stateBuf as USize == 0 {
-			return .Err(WgpuError.New(ERR_CREATION_FAILED, "failed to allocate adapter request state"))
+		let state = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_CREATION_FAILED, "failed to allocate adapter request state"))
 		}
-		let state = stateBuf as *AdapterRequestState
 		unsafe {
 			state[0].done = atomic.U32.New(REQUEST_DONE_PENDING)
 		}
@@ -425,7 +428,7 @@ def Instance {
 			nextInChain: .None
 			mode: WGPUCallbackMode_AllowProcessEvents
 			callback: .Some(ffi.CFunc.Of(OnRequestAdapterCallback))
-			userdata1: .Some(stateBuf)
+			userdata1: .Some(state as *ffi.CVoid)
 			userdata2: .None
 		}
 		_ = self.state.api.wgpuInstanceRequestAdapter(self.state.raw, .Some(unsafe &options), cbInfo)
@@ -449,8 +452,8 @@ def Instance {
 		let status = unsafe state[0].status
 		let adapter = unsafe state[0].adapter
 		let msgLen = unsafe state[0].messageLen as I64
-		let msg = if msgLen > 0 { unsafe ffi.StringFromBytes(stateBuf as *U8 + OffsetOf[AdapterRequestState]("message") as USize, msgLen) } else { "" }
-		unsafe ffi.Free(stateBuf)
+		let msg = if msgLen > 0 { unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[AdapterRequestState]("message") as USize, msgLen) } else { "" }
+		unsafe alloc.Free(state)
 
 		if status != WGPURequestAdapterStatus_Success {
 			let detail = if msg != "" { msg } else { RequestAdapterStatusName(status) }
@@ -515,14 +518,13 @@ def Adapter {
 		if !self.IsValid() {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "adapter has been released"))
 		}
-		let infoBuf = unsafe ffi.AllocBytes(SizeOf[WGPUAdapterInfo]())
-		if infoBuf as USize == 0 {
-			return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate adapter info buffer"))
+		let infoPtr = match unsafe alloc.TryAlloc[WGPUAdapterInfo](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate adapter info buffer"))
 		}
 		defer {
-			unsafe ffi.Free(infoBuf)
+			unsafe alloc.Free(infoPtr)
 		}
-		let infoPtr = infoBuf as *WGPUAdapterInfo
 		let status = self.state.api.wgpuAdapterGetInfo(self.state.raw, .Some(infoPtr))
 		if status != WGPUStatus_Success {
 			return .Err(WgpuError.FromStatus(ERR_OPERATION_FAILED, status, "wgpuAdapterGetInfo failed"))
@@ -553,11 +555,10 @@ def Adapter {
 		let labelView = AllocStringView(label)
 		defer FreeStringView(labelView)
 
-		let stateBuf = unsafe ffi.AllocBytes(SizeOf[DeviceRequestState]())
-		if stateBuf as USize == 0 {
-			return .Err(WgpuError.New(ERR_CREATION_FAILED, "failed to allocate device request state"))
+		let state = match unsafe alloc.TryAlloc[DeviceRequestState](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_CREATION_FAILED, "failed to allocate device request state"))
 		}
-		let state = stateBuf as *DeviceRequestState
 		unsafe {
 			state[0].done = atomic.U32.New(REQUEST_DONE_PENDING)
 		}
@@ -588,7 +589,7 @@ def Adapter {
 			nextInChain: .None
 			mode: WGPUCallbackMode_AllowProcessEvents
 			callback: .Some(ffi.CFunc.Of(OnRequestDeviceCallback))
-			userdata1: .Some(stateBuf)
+			userdata1: .Some(state as *ffi.CVoid)
 			userdata2: .None
 		}
 		_ = self.state.api.wgpuAdapterRequestDevice(self.state.raw, .Some(unsafe &desc), cbInfo)
@@ -612,8 +613,8 @@ def Adapter {
 		let status = unsafe state[0].status
 		let device = unsafe state[0].device
 		let msgLen = unsafe state[0].messageLen as I64
-		let msg = if msgLen > 0 { unsafe ffi.StringFromBytes(stateBuf as *U8 + OffsetOf[DeviceRequestState]("message") as USize, msgLen) } else { "" }
-		unsafe ffi.Free(stateBuf)
+		let msg = if msgLen > 0 { unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[DeviceRequestState]("message") as USize, msgLen) } else { "" }
+		unsafe alloc.Free(state)
 
 		if status != WGPURequestDeviceStatus_Success {
 			let detail = if msg != "" { msg } else { RequestDeviceStatusName(status) }
@@ -813,14 +814,13 @@ def Queue {
 			self.state.api.wgpuQueueSubmit(self.state.raw, 0, .None)
 			return .Ok(.())
 		}
-		let rawBuf = unsafe ffi.AllocBytes(count * SizeOf[WGPUCommandBuffer]())
-		if rawBuf as USize == 0 {
-			return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate command buffer submission list"))
+		let arr = match unsafe alloc.TryAlloc[WGPUCommandBuffer](count) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate command buffer submission list"))
 		}
 		defer {
-			unsafe ffi.Free(rawBuf)
+			unsafe alloc.Free(arr)
 		}
-		let arr = rawBuf as *WGPUCommandBuffer
 		var i: I64 = 0
 		for i < count {
 			if !commands[i].IsValid() {

@@ -2,11 +2,11 @@
 
 WebGPU (`wgpu-native`) C API dynamic FFI bindings and idiomatic Lin wrappers for GPU compute and rendering.
 
-Raw bindings (`src/raw.lin`) are generated directly from the standard WebGPU C header (`headers/webgpu.h`, `webgpu-native/webgpu-headers`) using `bindgen --mode dynamic` (`std.ffi` + `LoadLibraryA`/`dlopen`, zero link-time C toolchain dependency).
+Raw bindings (`src/raw.lin`) are generated directly from the standard WebGPU C header (`headers/webgpu.h`, `webgpu-native/webgpu-headers`) using `bindgen --mode dynamic` (`core.ffi` + `std.ffi` helpers + `LoadLibraryA`/`dlopen`, zero link-time C toolchain dependency).
 
 ## Features
 
-- **Dynamic Loading (`std.ffi`)**: Loads `wgpu_native` at runtime with cross-platform candidate resolution (`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`) and `LIN_WGPU_LIB` environment variable override.
+- **Dynamic Loading (`core.ffi` + `std.ffi`)**: Loads `wgpu_native` at runtime with cross-platform candidate resolution (`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`) and `LIN_WGPU_LIB` environment variable override.
 - **Idiomatic `defer` Resource Management**: `Instance`, `Adapter`, `Device`, `Queue`, `Buffer`, `ShaderModule`, `CommandEncoder`, and `CommandBuffer` all provide idempotent `Release()` methods designed for Lin's `defer`.
 - **Safe `WGPUStringView` Helpers**: `EmptyStringView`, `NullTerminatedStringView`, `StringViewFromPtr`, `StringViewToString` (supporting both explicit non-NUL-terminated slices and `WGPU_STRLEN`), and `AllocStringView`/`FreeStringView`.
 - **Structured Error Handling**: `WgpuError` wraps dynamic library load errors (`ERR_LIBRARY_NOT_FOUND` / `ERR_SYMBOL_NOT_FOUND`), released-handle guards (`ERR_OBJECT_RELEASED`), argument validation, and native WebGPU status codes.
