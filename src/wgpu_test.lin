@@ -1,6 +1,8 @@
 @file:When(BuildTarget.IS_TEST)
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 import std.testing
 
 @Test
@@ -100,9 +102,12 @@ fun TestStringViewHelpers(t: ^testing.Test) {
 	t.Equal(StringViewToString(NullTerminatedStringView(.None)), "")
 
 	// Explicit-length non-NUL-terminated slice and NUL-terminated view
-	let raw = unsafe ffi.ToCString("hello-webgpu-extra")
+	let raw = match sffi.ToCString("hello-webgpu-extra") {
+		.Some(p) => p
+		.None => panic "ToCString failed"
+	}
 	defer {
-		unsafe ffi.Free(raw as *ffi.CVoid)
+		unsafe alloc.Free(raw)
 	}
 	let nulView = NullTerminatedStringView(.Some(raw))
 	t.Equal(nulView.length, WGPU_STRLEN_VALUE)
@@ -194,16 +199,16 @@ fun TestErrorTypesAndFormatting(t: ^testing.Test) {
 @Test
 fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	// Exercise adapter request C callback trampoline without requiring a native DLL.
-	let adapterStateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+	let adapterStateBuf = unsafe alloc.Alloc[U8](SizeOf[AdapterRequestState]())
 	defer {
-		unsafe ffi.Free(adapterStateBuf)
+		unsafe alloc.Free(adapterStateBuf)
 	}
 	let msgView = AllocStringView("no vulkan driver")
 	defer FreeStringView(msgView)
 
 	let adapterCb = ffi.CFunc.Of(OnRequestAdapterCallback)
 	unsafe {
-		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterStateBuf), .None)
+		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterStateBuf as *ffi.CVoid), .None)
 	}
 	let aState = adapterStateBuf as *AdapterRequestState
 	t.Equal(unsafe aState[0].done, 1 as U32)
@@ -215,16 +220,16 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	t.Equal(aMsg, "no vulkan driver")
 
 	// Exercise device request C callback trampoline.
-	let deviceStateBuf = unsafe ffi.AllocBytes(SizeOf[DeviceRequestState]())
+	let deviceStateBuf = unsafe alloc.Alloc[U8](SizeOf[DeviceRequestState]())
 	defer {
-		unsafe ffi.Free(deviceStateBuf)
+		unsafe alloc.Free(deviceStateBuf)
 	}
 	let devMsg = AllocStringView("device limit exceeded")
 	defer FreeStringView(devMsg)
 
 	let deviceCb = ffi.CFunc.Of(OnRequestDeviceCallback)
 	unsafe {
-		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceStateBuf), .None)
+		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceStateBuf as *ffi.CVoid), .None)
 	}
 	let dState = deviceStateBuf as *DeviceRequestState
 	t.Equal(unsafe dState[0].done, 1 as U32)

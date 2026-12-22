@@ -1,6 +1,8 @@
 //! Idiomatic high-level Lin wrappers for WebGPU (`wgpu-native`) built on `bindgen`-generated `src/raw.lin`.
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 
 // --- WebGPU Sentinel Constants ---
 
@@ -180,8 +182,8 @@ pub fun StringViewToString(view: WGPUStringView) -> String {
 		.None => ""
 		.Some(ptr) => {
 			if view.length == 0 { return "" }
-			if view.length == WGPU_STRLEN_VALUE { return unsafe ffi.StringFromC(ptr) }
-			unsafe ffi.StringFromBytes(ptr, view.length as I64)
+			if view.length == WGPU_STRLEN_VALUE { return unsafe sffi.StringFromC(ptr) }
+			unsafe sffi.StringFromBytes(ptr, view.length as I64)
 		}
 	}
 }
@@ -191,14 +193,17 @@ pub fun StringViewToString(view: WGPUStringView) -> String {
 pub fun AllocStringView(s: String) -> WGPUStringView {
 	let n = s.Len()
 	if n <= 0 { return EmptyStringView() }
-	let cstr = unsafe ffi.ToCString(s)
+	let cstr = match sffi.ToCString(s) {
+		.Some(p) => p
+		.None => return EmptyStringView()
+	}
 	WGPUStringView{ data: .Some(cstr); length: n as USize }
 }
 
 /// Releases the unmanaged buffer owned by a `WGPUStringView` created with `AllocStringView`.
 pub fun FreeStringView(view: WGPUStringView) {
 	if let .Some(ptr) = view.data {
-		unsafe ffi.Free(ptr as *ffi.CVoid)
+		unsafe alloc.Free(ptr as *ffi.CVoid)
 	}
 }
 
@@ -368,15 +373,15 @@ def Instance {
 		if !self.IsValid() {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
 		}
-		let stateBuf = unsafe ffi.AllocBytes(SizeOf[AdapterRequestState]())
+		let stateBuf = unsafe alloc.Alloc[U8](SizeOf[AdapterRequestState]())
 		defer {
-			unsafe ffi.Free(stateBuf)
+			unsafe alloc.Free(stateBuf)
 		}
 		let cbInfo = WGPURequestAdapterCallbackInfo{
 			nextInChain: .None
 			mode: WGPUCallbackMode_AllowSpontaneous
 			callback: .Some(ffi.CFunc.Of(OnRequestAdapterCallback))
-			userdata1: .Some(stateBuf)
+			userdata1: .Some(stateBuf as *ffi.CVoid)
 			userdata2: .None
 		}
 		_ = self.state.api.wgpuInstanceRequestAdapter(self.state.raw, .Some(unsafe &options), cbInfo)
@@ -462,9 +467,9 @@ def Adapter {
 		if !self.IsValid() {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "adapter has been released"))
 		}
-		let infoBuf = unsafe ffi.AllocBytes(SizeOf[WGPUAdapterInfo]())
+		let infoBuf = unsafe alloc.Alloc[U8](SizeOf[WGPUAdapterInfo]())
 		defer {
-			unsafe ffi.Free(infoBuf)
+			unsafe alloc.Free(infoBuf)
 		}
 		let infoPtr = infoBuf as *WGPUAdapterInfo
 		let status = self.state.api.wgpuAdapterGetInfo(self.state.raw, .Some(infoPtr))
@@ -495,9 +500,9 @@ def Adapter {
 		let labelView = AllocStringView(label)
 		defer FreeStringView(labelView)
 
-		let stateBuf = unsafe ffi.AllocBytes(SizeOf[DeviceRequestState]())
+		let stateBuf = unsafe alloc.Alloc[U8](SizeOf[DeviceRequestState]())
 		defer {
-			unsafe ffi.Free(stateBuf)
+			unsafe alloc.Free(stateBuf)
 		}
 
 		let desc = WGPUDeviceDescriptor{
@@ -508,25 +513,25 @@ def Adapter {
 			requiredLimits: .None
 			defaultQueue: WGPUQueueDescriptor{ nextInChain: .None; label: EmptyStringView() }
 			deviceLostCallbackInfo: WGPUDeviceLostCallbackInfo{
-			nextInChain: .None
-			mode: WGPUCallbackMode_AllowSpontaneous
-			callback: .None
-			userdata1: .None
-			userdata2: .None
-		}
+				nextInChain: .None
+				mode: WGPUCallbackMode_AllowSpontaneous
+				callback: .None
+				userdata1: .None
+				userdata2: .None
+			}
 			uncapturedErrorCallbackInfo: WGPUUncapturedErrorCallbackInfo{
-			nextInChain: .None
-			callback: .None
-			userdata1: .None
-			userdata2: .None
-		}
+				nextInChain: .None
+				callback: .None
+				userdata1: .None
+				userdata2: .None
+			}
 		}
 
 		let cbInfo = WGPURequestDeviceCallbackInfo{
 			nextInChain: .None
 			mode: WGPUCallbackMode_AllowSpontaneous
 			callback: .Some(ffi.CFunc.Of(OnRequestDeviceCallback))
-			userdata1: .Some(stateBuf)
+			userdata1: .Some(stateBuf as *ffi.CVoid)
 			userdata2: .None
 		}
 		_ = self.state.api.wgpuAdapterRequestDevice(self.state.raw, .Some(unsafe &desc), cbInfo)
@@ -749,9 +754,9 @@ def Queue {
 			self.state.api.wgpuQueueSubmit(self.state.raw, 0, .None)
 			return .Ok(.())
 		}
-		let rawBuf = unsafe ffi.AllocBytes(count * SizeOf[WGPUCommandBuffer]())
+		let rawBuf = unsafe alloc.Alloc[U8](count * SizeOf[WGPUCommandBuffer]())
 		defer {
-			unsafe ffi.Free(rawBuf)
+			unsafe alloc.Free(rawBuf)
 		}
 		let arr = rawBuf as *WGPUCommandBuffer
 		var i: I64 = 0
