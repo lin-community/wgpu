@@ -149,9 +149,9 @@ def WgpuError {
 	pub fun ToString(self) -> String {
 		let name = ErrorCodeName(self.code)
 		if self.status != 0 {
-			return name + "(" + I64ToString(self.code as I64) + ", status=" + I64ToString(self.status as I64) + "): " + self.message
+			return name + "(" + (self.code as I64).ToString() + ", status=" + (self.status as I64).ToString() + "): " + self.message
 		}
-		name + "(" + I64ToString(self.code as I64) + "): " + self.message
+		name + "(" + (self.code as I64).ToString() + "): " + self.message
 	}
 }
 
