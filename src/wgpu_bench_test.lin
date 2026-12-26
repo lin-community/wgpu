@@ -1,0 +1,40 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.alloc
+import std.ffi as sffi
+import std.testing
+
+@Bench
+fun BenchStringViewAndLibraryResolution(b: ^testing.Bench) {
+	let payload = "wgpu-native-label-payload-0123456"
+	let raw = match sffi.ToCString(payload) {
+		.Some(p) => p
+		.None => panic "ToCString failed"
+	}
+	defer {
+		unsafe alloc.Free(raw)
+	}
+	let view = StringViewFromPtr(.Some(raw), payload.Len() as USize)
+
+	b.Run("StringViewToString", (b2) => {
+		b2.SetBytes(payload.Len())
+		b2.Iter(() => {
+			let s = StringViewToString(view)
+			b2.Keep(s.Len())
+		})
+	})
+
+	b.Run("AllocAndFreeStringView", (b2) => {
+		b2.SetBytes(payload.Len())
+		b2.Iter(() => {
+			let v = AllocStringView(payload)
+			b2.Keep(v.length as I64)
+			FreeStringView(v)
+		})
+	})
+
+	b.Run("ResolveLibraryCandidates_linux", (b2) => { b2.Iter(() => {
+		let cands = ResolveLibraryCandidates("", "custom/libwgpu_native.so", "linux")
+		b2.Keep(cands.Len())
+	}) })
+}

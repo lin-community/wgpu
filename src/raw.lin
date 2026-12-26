@@ -50,26 +50,28 @@ fun unix_dlclose(handle: *ffi.CVoid) -> I32
 
 @When(BuildTarget.OS == .Windows)
 fun DynOpen(path: String) -> ?*ffi.CVoid {
-	let cpath = match sffi.ToCString(path) {
-		.Some(p) => p
-		.None => return .None
+	match sffi.ToCString(path) {
+		.Some(cpath) => {
+			defer {
+				unsafe alloc.Free(cpath)
+			}
+			unsafe win_load_library(cpath)
+		}
+		.None => .None
 	}
-	defer {
-		unsafe alloc.Free(cpath)
-	}
-	unsafe win_load_library(cpath)
 }
 
 @When(BuildTarget.IS_UNIX)
 fun DynOpen(path: String) -> ?*ffi.CVoid {
-	let cpath = match sffi.ToCString(path) {
-		.Some(p) => p
-		.None => return .None
+	match sffi.ToCString(path) {
+		.Some(cpath) => {
+			defer {
+				unsafe alloc.Free(cpath)
+			}
+			unsafe unix_dlopen(cpath, 1)
+		}
+		.None => .None
 	}
-	defer {
-		unsafe alloc.Free(cpath)
-	}
-	unsafe unix_dlopen(cpath, 1)
 }
 
 @When(BuildTarget.OS != .Windows && !BuildTarget.IS_UNIX)
@@ -80,26 +82,28 @@ fun DynOpen(path: String) -> ?*ffi.CVoid {
 
 @When(BuildTarget.OS == .Windows)
 fun DynSym(handle: *ffi.CVoid, name: String) -> ?*ffi.CVoid {
-	let cname = match sffi.ToCString(name) {
-		.Some(p) => p
-		.None => return .None
+	match sffi.ToCString(name) {
+		.Some(cname) => {
+			defer {
+				unsafe alloc.Free(cname)
+			}
+			unsafe win_get_proc_address(handle, cname)
+		}
+		.None => .None
 	}
-	defer {
-		unsafe alloc.Free(cname)
-	}
-	unsafe win_get_proc_address(handle, cname)
 }
 
 @When(BuildTarget.IS_UNIX)
 fun DynSym(handle: *ffi.CVoid, name: String) -> ?*ffi.CVoid {
-	let cname = match sffi.ToCString(name) {
-		.Some(p) => p
-		.None => return .None
+	match sffi.ToCString(name) {
+		.Some(cname) => {
+			defer {
+				unsafe alloc.Free(cname)
+			}
+			unsafe unix_dlsym(handle, cname)
+		}
+		.None => .None
 	}
-	defer {
-		unsafe alloc.Free(cname)
-	}
-	unsafe unix_dlsym(handle, cname)
 }
 
 @When(BuildTarget.OS != .Windows && !BuildTarget.IS_UNIX)
@@ -150,9 +154,14 @@ fun AppendUnique(list: List[String], item: String) {
 }
 
 /// Returns ordered candidate shared library names/paths for `osName`.
+/// An explicit non-empty `overridePath` is returned exclusively (no env/default fallback);
+/// an empty `overridePath` resolves `envPath` followed by platform defaults.
 pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String] {
 	let list: List[String] = []
-	AppendUnique(list, overridePath)
+	if overridePath != "" {
+		AppendUnique(list, overridePath)
+		return list
+	}
 	AppendUnique(list, envPath)
 	if osName == "windows" {
 		AppendUnique(list, "wgpu_native.dll")
@@ -170,12 +179,18 @@ pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: 
 }
 
 /// Returns candidate shared library paths for the current host, honoring `LIN_WGPU_LIB`.
+/// An explicit non-empty `overridePath` is used exclusively (no env/default fallback).
 pub fun CandidateLibraryPaths(overridePath: String) -> List[String] {
+	if overridePath != "" {
+		let list: List[String] = []
+		AppendUnique(list, overridePath)
+		return list
+	}
 	let envPath = match os.LookupEnv("LIN_WGPU_LIB") {
 		.Some(v) => v
 		.None => ""
 	}
-	ResolveLibraryCandidates(overridePath, envPath, HostOsName())
+	ResolveLibraryCandidates("", envPath, HostOsName())
 }
 
 pub const WGPUBufferUsage_None: U64 = 0
@@ -2505,16 +2520,43 @@ fun LoadApiFromHandle(handle: *ffi.CVoid, path: String) -> ^Api ! LoadError {
 }
 
 unsafe var gDefaultApi: ?^Api = .None
+// Retired handles stay mapped until process exit to eliminate hot-swap use-after-free.
+unsafe var gRetiredHandles: List[*ffi.CVoid] = []
+// Channel semaphore: token present means locked, empty means unlocked.
+let gLoadLock: Channel[Bool] = Channel[Bool].New(1)
+let gLoadReleaseSignal: Channel[Bool] = Channel[Bool].New(1)
 
-/// Loads the shared library (using cached default when `overridePath` is empty).
-pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
-	if overridePath == "" {
-		if let .Some(cached) = unsafe gDefaultApi {
-			return .Ok(cached)
+fun AcquireLoadLock() {
+	for true {
+		match gLoadLock.TrySend(true) {
+			.Ok => {
+				return
+			}
+			.Full => {
+				_ = <-gLoadReleaseSignal
+			}
+			.Closed => {
+				panic "dynamic loader lock channel closed"
+			}
 		}
 	}
-	let candidates = CandidateLibraryPaths(overridePath)
+}
+
+fun ReleaseLoadLock() {
+	_ = <-gLoadLock
+	_ = gLoadReleaseSignal.TrySend(true)
+}
+
+fun RetireHandle(handle: *ffi.CVoid) {
+	unsafe {
+		gRetiredHandles.Push(handle)
+	}
+}
+
+/// Caller must hold the loader lock.
+fun LoadApiFromCandidatesLocked(candidates: List[String], cacheDefault: Bool) -> ^Api ! LoadError {
 	var tried = ""
+	var firstOpenedErr: ?LoadError = .None
 	var i: I64 = 0
 	for i < candidates.Len() {
 		let cand = candidates[i]
@@ -2525,7 +2567,7 @@ pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
 		if let .Some(handle) = DynOpen(cand) {
 			match LoadApiFromHandle(handle, cand) {
 				.Ok(api) => {
-					if overridePath == "" {
+					if cacheDefault {
 						unsafe {
 							gDefaultApi = .Some(api)
 						}
@@ -2533,28 +2575,71 @@ pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
 					return .Ok(api)
 				}
 				.Err(err) => {
+					// Freshly opened handle failed symbol resolution: close it, never publish.
 					DynClose(handle)
-					return .Err(err)
+					if let .None = firstOpenedErr {
+						firstOpenedErr = .Some(err)
+					}
 				}
 			}
 		}
 		i += 1
 	}
+	if let .Some(err) = firstOpenedErr {
+		return .Err(LoadError.New(err.code, err.message + " (tried: " + tried + ")"))
+	}
 	.Err(LoadError.New(ERR_LIBRARY_NOT_FOUND, "unable to load wgpu_native shared library (tried: " + tried + "); set LIN_WGPU_LIB"))
+}
+
+/// Caller must hold the loader lock.
+fun LoadApiLocked(overridePath: String) -> ^Api ! LoadError {
+	if overridePath == "" {
+		if let .Some(cached) = unsafe gDefaultApi {
+			return .Ok(cached)
+		}
+		return LoadApiFromCandidatesLocked(CandidateLibraryPaths(""), true)
+	}
+	LoadApiFromCandidatesLocked(CandidateLibraryPaths(overridePath), false)
+}
+
+/// Loads the shared library (using cached default when `overridePath` is empty).
+pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
+	LoadApiLocked(overridePath)
 }
 
 /// Explicitly loads the shared library from `path` and sets it as the default backend.
 pub fun LoadLibraryFrom(path: String) -> Unit ! LoadError {
-	let api = try LoadApi(path)
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
+	// Always open a fresh uncached handle: reusing the cached ^Api would retire the
+	// handle that remains active as the new default. Explicit non-empty paths resolve
+	// exclusively to that path; empty path searches env/default candidates.
+	let api = try LoadApiFromCandidatesLocked(CandidateLibraryPaths(path), false)
+	let prev = unsafe gDefaultApi
 	unsafe {
 		gDefaultApi = .Some(api)
+	}
+	if let .Some(old) = prev {
+		// Never dlclose a replaced handle while callers may still hold cached function
+		// pointers; retain it for process lifetime and let the OS reclaim at exit.
+		RetireHandle(old.handle)
 	}
 	.Ok(.())
 }
 
 /// Returns `true` if a usable shared library can be loaded on this machine.
 pub fun IsAvailable() -> Bool {
-	match LoadApi("") {
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
+	match LoadApiLocked("") {
 		.Ok(_) => true
 		.Err(_) => false
 	}
@@ -2562,6 +2647,10 @@ pub fun IsAvailable() -> Bool {
 
 /// Returns the loaded library path, or `""` if not loaded yet.
 pub fun LoadedLibraryPath() -> String {
+	AcquireLoadLock()
+	defer {
+		ReleaseLoadLock()
+	}
 	match unsafe gDefaultApi {
 		.Some(api) => api.path
 		.None => ""
