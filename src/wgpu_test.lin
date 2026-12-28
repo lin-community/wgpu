@@ -1,7 +1,7 @@
 @file:When(BuildTarget.IS_TEST)
 
 import core.ffi
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 import std.os
 import std.testing
@@ -237,7 +237,11 @@ fun TestErrorTypesAndFormatting(t: ^testing.Test) {
 	t.Assert(!released.IsLibraryMissing())
 	t.Assert(released.ToString().Contains("ERR_OBJECT_RELEASED"))
 
-	let statusErr = WgpuError.FromStatus(ERR_ADAPTER_REQUEST_FAILED, WGPURequestAdapterStatus_Unavailable, "no compatible GPU")
+	let statusErr = WgpuError.FromStatus(
+		ERR_ADAPTER_REQUEST_FAILED,
+		WGPURequestAdapterStatus_Unavailable,
+		"no compatible GPU",
+	)
 	t.Equal(statusErr.code, ERR_ADAPTER_REQUEST_FAILED)
 	t.Equal(statusErr.status, WGPURequestAdapterStatus_Unavailable)
 	t.Assert(statusErr.ToString().Contains("status=3"))
@@ -247,16 +251,24 @@ fun TestErrorTypesAndFormatting(t: ^testing.Test) {
 fun AdapterStateMessage(rawState: *ffi.CVoid) -> String {
 	let state = rawState as *AdapterRequestState
 	let len = unsafe state[0].messageLen as I64
-	if len <= 0 { return "" }
-	let dst = unsafe { rawState as *U8 + OffsetOf[AdapterRequestState]("message") as USize }
+	if len <= 0 {
+		return ""
+	}
+	let dst = unsafe {
+		rawState as *U8 + OffsetOf[AdapterRequestState]("message") as USize
+	}
 	unsafe sffi.StringFromBytes(dst, len)
 }
 
 fun DeviceStateMessage(rawState: *ffi.CVoid) -> String {
 	let state = rawState as *DeviceRequestState
 	let len = unsafe state[0].messageLen as I64
-	if len <= 0 { return "" }
-	let dst = unsafe { rawState as *U8 + OffsetOf[DeviceRequestState]("message") as USize }
+	if len <= 0 {
+		return ""
+	}
+	let dst = unsafe {
+		rawState as *U8 + OffsetOf[DeviceRequestState]("message") as USize
+	}
 	unsafe sffi.StringFromBytes(dst, len)
 }
 
@@ -323,7 +335,13 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 		.None => panic "ToCString failed"
 	}
 	unsafe {
-		adapterCb(WGPURequestAdapterStatus_Error, .None, NullTerminatedStringView(.Some(cstr)), .Some(nulState as *ffi.CVoid), .None)
+		adapterCb(
+			WGPURequestAdapterStatus_Error,
+			.None,
+			NullTerminatedStringView(.Some(cstr)),
+			.Some(nulState as *ffi.CVoid),
+			.None,
+		)
 		alloc.Free(cstr)
 	}
 	t.Equal(AdapterStateMessage(nulState as *ffi.CVoid), "nul-terminated-wgpu-error")
@@ -356,9 +374,9 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 @Test
 fun TestLibraryResolutionAndMissingLibraryGracefulError(t: ^testing.Test) {
 	// Explicit non-empty overridePath is exact: no env/default candidates are appended.
-	let winExplicit = ResolveLibraryCandidates("C:\\custom\\wgpu_native.dll", "libwgpu_native.dll", "windows")
+	let winExplicit = ResolveLibraryCandidates(#"C:\custom\wgpu_native.dll"#, "libwgpu_native.dll", "windows")
 	t.Equal(winExplicit.Len(), 1)
-	t.Equal(winExplicit[0], "C:\\custom\\wgpu_native.dll")
+	t.Equal(winExplicit[0], #"C:\custom\wgpu_native.dll"#)
 
 	// Empty overridePath keeps env candidate followed by platform defaults.
 	let winEnv = ResolveLibraryCandidates("", "custom_override.dll", "windows")
@@ -522,7 +540,9 @@ fun TestConcurrentDefaultLoader(t: ^testing.Test) {
 
 @Test
 fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
-	if !IsAvailable() { return }
+	if !IsAvailable() {
+		return
+	}
 	let before = LoadedLibraryPath()
 	match LoadLibraryFrom("") {
 		.Ok(_) => {}

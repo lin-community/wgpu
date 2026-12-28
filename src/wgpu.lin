@@ -1,7 +1,7 @@
 //! Idiomatic high-level Lin wrappers for WebGPU (`wgpu-native`) built on `bindgen`-generated `src/raw.lin`.
 
 import core.ffi
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 import std.time
 import core.atomic
@@ -149,7 +149,8 @@ def WgpuError {
 	pub fun ToString(self) -> String {
 		let name = ErrorCodeName(self.code)
 		if self.status != 0 {
-			return name + "(" + (self.code as I64).ToString() + ", status=" + (self.status as I64).ToString() + "): " + self.message
+			return name + "(" + (self.code as I64).ToString() + ", status=" +
+				(self.status as I64).ToString() + "): " + self.message
 		}
 		name + "(" + (self.code as I64).ToString() + "): " + self.message
 	}
@@ -183,9 +184,13 @@ pub fun StringViewToString(view: WGPUStringView) -> String {
 	match view.data {
 		.None => ""
 		.Some(ptr) => {
-			if view.length == 0 { return "" }
+			if view.length == 0 {
+				return ""
+			}
 			// SAFETY: pointer is a non-null NUL-terminated C string returned by the native library for this scope.
-			if view.length == WGPU_STRLEN_VALUE { return unsafe sffi.StringFromC(ptr) }
+			if view.length == WGPU_STRLEN_VALUE {
+				return unsafe sffi.StringFromC(ptr)
+			}
 			// SAFETY: pointer and validated byte length refer to a live buffer owned by the native library.
 			unsafe sffi.StringFromBytes(ptr, view.length as I64)
 		}
@@ -196,7 +201,9 @@ pub fun StringViewToString(view: WGPUStringView) -> String {
 /// Must be paired with `FreeStringView` (for empty strings, no allocation is performed).
 pub fun AllocStringView(s: String) -> WGPUStringView {
 	let n = s.Len()
-	if n <= 0 { return EmptyStringView() }
+	if n <= 0 {
+		return EmptyStringView()
+	}
 	match sffi.ToCString(s) {
 		.Some(cstr) => WGPUStringView{ data: .Some(cstr); length: n as USize }
 		.None => EmptyStringView()
@@ -214,8 +221,16 @@ pub fun FreeStringView(view: WGPUStringView) {
 // --- Descriptor & Info Helpers ---
 
 /// Constructs default `WGPURequestAdapterOptions` for adapter enumeration.
-pub fun DefaultRequestAdapterOptions(powerPreference: WGPUPowerPreference, backendType: WGPUBackendType, forceFallback: Bool) -> WGPURequestAdapterOptions {
-	let fallback: WGPUBool = if forceFallback { WGPU_TRUE_VALUE } else { WGPU_FALSE_VALUE }
+pub fun DefaultRequestAdapterOptions(
+	powerPreference: WGPUPowerPreference,
+	backendType: WGPUBackendType,
+	forceFallback: Bool,
+) -> WGPURequestAdapterOptions {
+	let fallback: WGPUBool = if forceFallback {
+		WGPU_TRUE_VALUE
+	} else {
+		WGPU_FALSE_VALUE
+	}
 	WGPURequestAdapterOptions{
 		nextInChain: .None
 		featureLevel: WGPUFeatureLevel_Core
@@ -227,8 +242,17 @@ pub fun DefaultRequestAdapterOptions(powerPreference: WGPUPowerPreference, backe
 }
 
 /// Constructs a `WGPUBufferDescriptor` with the given label, byte size, usage bitmask, and mapping flag.
-pub fun MakeBufferDescriptor(label: WGPUStringView, size: U64, usage: WGPUBufferUsage, mappedAtCreation: Bool) -> WGPUBufferDescriptor {
-	let mapped: WGPUBool = if mappedAtCreation { WGPU_TRUE_VALUE } else { WGPU_FALSE_VALUE }
+pub fun MakeBufferDescriptor(
+	label: WGPUStringView,
+	size: U64,
+	usage: WGPUBufferUsage,
+	mappedAtCreation: Bool,
+) -> WGPUBufferDescriptor {
+	let mapped: WGPUBool = if mappedAtCreation {
+		WGPU_TRUE_VALUE
+	} else {
+		WGPU_FALSE_VALUE
+	}
 	WGPUBufferDescriptor{
 		nextInChain: .None
 		label: label
@@ -253,7 +277,11 @@ pub struct AdapterInfo {
 def AdapterInfo {
 	/// Formats a concise one-line summary of the adapter.
 	pub fun ToString(self) -> String {
-		let name = if self.device != "" { self.device } else { self.description }
+		let name = if self.device != "" {
+			self.device
+		} else {
+			self.description
+		}
 		name + " (" + BackendTypeName(self.backendType) + ", " + AdapterTypeName(self.adapterType) + ")"
 	}
 }
@@ -301,7 +329,9 @@ fun CopyCallbackMessage(view: WGPUStringView, dst: *U8, cap: I64) -> USize {
 	if view.length == WGPU_STRLEN_VALUE {
 		for len < cap {
 			// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
-			if unsafe src[len] == 0 { break }
+			if unsafe src[len] == 0 {
+				break
+			}
 			len += 1
 		}
 	} else {
@@ -322,12 +352,20 @@ fun CopyCallbackMessage(view: WGPUStringView, dst: *U8, cap: I64) -> USize {
 }
 
 @NoGC
-fun OnRequestAdapterCallback(status: WGPURequestAdapterStatus, adapter: WGPUAdapter, message: WGPUStringView, userdata1: ?*ffi.CVoid, userdata2: ?*ffi.CVoid) {
+fun OnRequestAdapterCallback(
+	status: WGPURequestAdapterStatus,
+	adapter: WGPUAdapter,
+	message: WGPUStringView,
+	userdata1: ?*ffi.CVoid,
+	userdata2: ?*ffi.CVoid,
+) {
 	_ = userdata2
 	if let .Some(rawState) = userdata1 {
 		let state = rawState as *AdapterRequestState
 		// SAFETY: userdata1 points to a live heap-allocated AdapterRequestState; OffsetOf gives the exact message field offset.
-		let dst = unsafe { rawState as *U8 + OffsetOf[AdapterRequestState]("message") as USize }
+		let dst = unsafe {
+			rawState as *U8 + OffsetOf[AdapterRequestState]("message") as USize
+		}
 		let len = CopyCallbackMessage(message, dst, CALLBACK_MESSAGE_CAP)
 		// SAFETY: callback has exclusive write access to AdapterRequestState payload fields before publishing REQUEST_DONE_COMPLETED.
 		unsafe {
@@ -345,12 +383,20 @@ fun OnRequestAdapterCallback(status: WGPURequestAdapterStatus, adapter: WGPUAdap
 }
 
 @NoGC
-fun OnRequestDeviceCallback(status: WGPURequestDeviceStatus, device: WGPUDevice, message: WGPUStringView, userdata1: ?*ffi.CVoid, userdata2: ?*ffi.CVoid) {
+fun OnRequestDeviceCallback(
+	status: WGPURequestDeviceStatus,
+	device: WGPUDevice,
+	message: WGPUStringView,
+	userdata1: ?*ffi.CVoid,
+	userdata2: ?*ffi.CVoid,
+) {
 	_ = userdata2
 	if let .Some(rawState) = userdata1 {
 		let state = rawState as *DeviceRequestState
 		// SAFETY: userdata1 points to a live heap-allocated DeviceRequestState; OffsetOf gives the exact message field offset.
-		let dst = unsafe { rawState as *U8 + OffsetOf[DeviceRequestState]("message") as USize }
+		let dst = unsafe {
+			rawState as *U8 + OffsetOf[DeviceRequestState]("message") as USize
+		}
 		let len = CopyCallbackMessage(message, dst, CALLBACK_MESSAGE_CAP)
 		// SAFETY: callback has exclusive write access to DeviceRequestState payload fields before publishing REQUEST_DONE_COMPLETED.
 		unsafe {
@@ -473,12 +519,20 @@ def Instance {
 		let adapter = unsafe state[0].adapter
 		let msgLen = unsafe state[0].messageLen as I64
 		// SAFETY: pointer and validated byte length refer to a live buffer owned by the native library.
-		let msg = if msgLen > 0 { unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[AdapterRequestState]("message") as USize, msgLen) } else { "" }
+		let msg = if msgLen > 0 {
+			unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[AdapterRequestState]("message") as USize, msgLen)
+		} else {
+			""
+		}
 		// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 		unsafe alloc.Free(state)
 
 		if status != WGPURequestAdapterStatus_Success {
-			let detail = if msg != "" { msg } else { RequestAdapterStatusName(status) }
+			let detail = if msg != "" {
+				msg
+			} else {
+				RequestAdapterStatusName(status)
+			}
 			return .Err(WgpuError.FromStatus(ERR_ADAPTER_REQUEST_FAILED, status, detail))
 		}
 		match adapter {
@@ -645,12 +699,20 @@ def Adapter {
 		let device = unsafe state[0].device
 		let msgLen = unsafe state[0].messageLen as I64
 		// SAFETY: pointer and validated byte length refer to a live buffer owned by the native library.
-		let msg = if msgLen > 0 { unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[DeviceRequestState]("message") as USize, msgLen) } else { "" }
+		let msg = if msgLen > 0 {
+			unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[DeviceRequestState]("message") as USize, msgLen)
+		} else {
+			""
+		}
 		// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 		unsafe alloc.Free(state)
 
 		if status != WGPURequestDeviceStatus_Success {
-			let detail = if msg != "" { msg } else { RequestDeviceStatusName(status) }
+			let detail = if msg != "" {
+				msg
+			} else {
+				RequestDeviceStatusName(status)
+			}
 			return .Err(WgpuError.FromStatus(ERR_DEVICE_REQUEST_FAILED, status, detail))
 		}
 		match device {
@@ -711,7 +773,13 @@ def Device {
 
 	/// Creates a GPU `Buffer` with the specified label, byte size, usage bitmask, and initial mapping state.
 
-	pub fun CreateBuffer(self, label: String, size: U64, usage: WGPUBufferUsage, mappedAtCreation: Bool) -> Buffer ! WgpuError {
+	pub fun CreateBuffer(
+		self,
+		label: String,
+		size: U64,
+		usage: WGPUBufferUsage,
+		mappedAtCreation: Bool,
+	) -> Buffer ! WgpuError {
 		if !self.IsValid() {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
 		}
@@ -832,7 +900,9 @@ def Queue {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "target buffer has been released"))
 		}
 		let len = data.Len()
-		if len == 0 { return .Ok(.()) }
+		if len == 0 {
+			return .Ok(.())
+		}
 		fixed (data) {
 			// SAFETY: buffer is pinned by the enclosing fixed block and remains valid for the duration of this FFI call.
 			let ptr: ?*ffi.CVoid = .Some((unsafe data.AsPtr()) as *ffi.CVoid)
@@ -931,21 +1001,27 @@ def Buffer {
 	/// Returns the size of this buffer in bytes (or `0` if released).
 
 	pub fun Size(self) -> U64 {
-		if !self.IsValid() { return 0 }
+		if !self.IsValid() {
+			return 0
+		}
 		self.state.api.wgpuBufferGetSize(self.state.raw)
 	}
 
 	/// Returns the `WGPUBufferUsage` bitmask of this buffer (or `WGPUBufferUsage_None` if released).
 
 	pub fun Usage(self) -> WGPUBufferUsage {
-		if !self.IsValid() { return WGPUBufferUsage_None }
+		if !self.IsValid() {
+			return WGPUBufferUsage_None
+		}
 		self.state.api.wgpuBufferGetUsage(self.state.raw)
 	}
 
 	/// Returns the current `WGPUBufferMapState` of this buffer.
 
 	pub fun MapState(self) -> WGPUBufferMapState {
-		if !self.IsValid() { return WGPUBufferMapState_Unmapped }
+		if !self.IsValid() {
+			return WGPUBufferMapState_Unmapped
+		}
 		self.state.api.wgpuBufferGetMapState(self.state.raw)
 	}
 
@@ -1041,14 +1117,28 @@ def CommandEncoder {
 
 	/// Encodes a GPU-to-GPU buffer copy command.
 
-	pub fun CopyBufferToBuffer(self, src: Buffer, srcOffset: U64, dst: Buffer, dstOffset: U64, size: U64) -> Unit ! WgpuError {
+	pub fun CopyBufferToBuffer(
+		self,
+		src: Buffer,
+		srcOffset: U64,
+		dst: Buffer,
+		dstOffset: U64,
+		size: U64,
+	) -> Unit ! WgpuError {
 		if !self.IsValid() {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
 		}
 		if !src.IsValid() || !dst.IsValid() {
 			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "source or destination buffer has been released"))
 		}
-		self.state.api.wgpuCommandEncoderCopyBufferToBuffer(self.state.raw, src.state.raw, srcOffset, dst.state.raw, dstOffset, size)
+		self.state.api.wgpuCommandEncoderCopyBufferToBuffer(
+			self.state.raw,
+			src.state.raw,
+			srcOffset,
+			dst.state.raw,
+			dstOffset,
+			size,
+		)
 		.Ok(.())
 	}
 
