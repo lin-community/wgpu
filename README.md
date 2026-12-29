@@ -1,18 +1,29 @@
 # wgpu
 
-WebGPU (`wgpu-native`) C API dynamic FFI bindings and idiomatic Lin wrappers for GPU compute and rendering.
+English | [简体中文](README.zh-CN.md)
 
-Raw bindings (`src/raw.lin`) are generated directly from the standard WebGPU C header (`headers/webgpu.h`, `webgpu-native/webgpu-headers`) using `bindgen --mode dynamic` (`core.ffi` + `std.ffi` helpers + `LoadLibraryA`/`dlopen`, zero link-time C toolchain dependency).
+WebGPU (`wgpu-native`) C API dynamic FFI bindings and idiomatic [Lin](https://github.com/linlang-dev/lin) (`>=0.22.0`) wrappers for GPU compute and rendering.
+
+Raw bindings (`src/raw.lin`) are generated from the standard WebGPU C header (`headers/webgpu.h`, `webgpu-native/webgpu-headers`) and backed by `core.ffi` + [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.5`) with zero link-time C toolchain dependency.
 
 ## Features
 
-- **Dynamic Loading (`core.ffi` + `std.ffi`)**: Loads `wgpu_native` at runtime with cross-platform candidate resolution (`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`) and `LIN_WGPU_LIB` environment variable override.
+- **Dynamic Loading (`core.ffi` + `dynload >=0.1.5`)**: Loads `wgpu_native` at runtime using `dynload.Open`, `dynload.Sym`, `dynload.ResolveCandidates`, and `dynload.SafeRegistry` (migrated in `0.2.0` along with `core.alloc`), with cross-platform candidates (`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`) and `LIN_WGPU_LIB` override.
 - **Idiomatic `defer` Resource Management**: `Instance`, `Adapter`, `Device`, `Queue`, `Buffer`, `ShaderModule`, `CommandEncoder`, and `CommandBuffer` all provide idempotent `Release()` methods designed for Lin's `defer`.
 - **Safe `WGPUStringView` Helpers**: `EmptyStringView`, `NullTerminatedStringView`, `StringViewFromPtr`, `StringViewToString` (supporting both explicit non-NUL-terminated slices and `WGPU_STRLEN`), and `AllocStringView`/`FreeStringView`.
 - **Structured Error Handling**: `WgpuError` wraps dynamic library load errors (`ERR_LIBRARY_NOT_FOUND` / `ERR_SYMBOL_NOT_FOUND`), released-handle guards (`ERR_OBJECT_RELEASED`), argument validation, and native WebGPU status codes.
 - **Callback Safety**: async request callbacks copy `WGPUStringView` messages into callback-owned inline buffers before returning (`PassedWithoutOwnership`), use `WGPUCallbackMode_AllowProcessEvents` with atomic completion/abandon handoff, and avoid freeing pending state while a callback may still fire.
 - **Instance Lifetime**: `Adapter` retains its owning `Instance`; releasing the instance while an adapter is still in use is reported as `ERR_OBJECT_RELEASED` instead of calling into a dangling pointer.
-- **Resilient Loader**: candidate search continues past a library that opens but lacks required symbols; loader state is serialized behind a module-level `Channel` semaphore, replaced handles are retired for process lifetime (never prematurely `dlclose`d) to prevent hot-swap use-after-free, and an explicit non-empty path (`LoadApi` / `LoadLibraryFrom` / `CandidateLibraryPaths`) resolves exclusively to that path with no env/default fallback while empty path preserves `LIN_WGPU_LIB` and platform default candidate search.
+- **Resilient Loader**: candidate search continues past a library that opens but lacks required symbols; loader state is synchronized by `dynload.SafeRegistry`, replaced handles are retired for process lifetime (never prematurely `dlclose`d) to prevent hot-swap use-after-free, and an explicit non-empty path (`LoadApi` / `LoadLibraryFrom` / `CandidateLibraryPaths`) resolves exclusively to that path with no env/default fallback while empty path preserves `LIN_WGPU_LIB` and platform default candidate search.
+
+## Installation
+
+Requires **Lin `>=0.22.0`**. Add to `lin.toml`:
+
+```toml
+[dependencies]
+"lin-community/wgpu" = "0.2.0"
+```
 
 ## Regenerating Raw Bindings
 
