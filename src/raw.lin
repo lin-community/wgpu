@@ -2423,9 +2423,19 @@ fun LoadApiFromHandle(handle: dynload.DynHandle, path: String) -> ^Api ! dynload
 // SAFETY: Initialized once and never reassigned; inner state is synchronized by dynload.SafeRegistry.
 unsafe var gWgpuRegistry: dynload.SafeRegistry[^Api] = dynload.SafeRegistry[^Api].New()
 
+// SAFETY: Initialized once and never reassigned; serializes dynamic library opens and symbol
+// resolution to prevent thundering-herd dlopen/dlerror races and synchronize unmanaged C-string
+// buffer recycling across concurrent callers.
+unsafe var gWgpuLoadLock: dynload.LoaderLock = dynload.LoaderLock.New()
+
 fun WgpuRegistry() -> dynload.SafeRegistry[^Api] {
 	// SAFETY: Returns the immutable global SafeRegistry handle; all mutations are synchronized internally.
 	unsafe gWgpuRegistry
+}
+
+fun WgpuLoadLock() -> dynload.LoaderLock {
+	// SAFETY: Returns the immutable global LoaderLock handle; acquisitions synchronize internally.
+	unsafe gWgpuLoadLock
 }
 
 /// Loads the shared library (using cached default when `overridePath` is empty).
@@ -2435,10 +2445,23 @@ pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
 		if let .Some(cached) = reg.Current() {
 			return .Ok(cached)
 		}
+		let lock = WgpuLoadLock()
+		lock.Acquire()
+		defer {
+			lock.Release()
+		}
+		if let .Some(cached) = reg.Current() {
+			return .Ok(cached)
+		}
 		return match reg.LoadCandidates(CandidateLibraryPaths(""), LoadApiFromHandle) {
 			.Ok(api) => .Ok(api)
 			.Err(err) => .Err(MapDynError(err))
 		}
+	}
+	let lock = WgpuLoadLock()
+	lock.Acquire()
+	defer {
+		lock.Release()
 	}
 	let handle = match dynload.Open(overridePath) {
 		.Ok(h) => h
@@ -2455,6 +2478,11 @@ pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
 
 /// Explicitly loads the shared library from `path` and sets it as the default backend.
 pub fun LoadLibraryFrom(path: String) -> Unit ! LoadError {
+	let lock = WgpuLoadLock()
+	lock.Acquire()
+	defer {
+		lock.Release()
+	}
 	let reg = WgpuRegistry()
 	let res = if path == "" {
 		reg.LoadCandidates(CandidateLibraryPaths(""), LoadApiFromHandle)
