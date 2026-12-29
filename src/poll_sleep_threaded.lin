@@ -1,0 +1,7 @@
+@file:When(BuildTarget.HAS_THREADS)
+
+import std.time
+
+fun PollYieldMillis(ms: I64) {
+	time.SleepMillis(ms)
+}

@@ -1,0 +1,5 @@
+@file:When(!BuildTarget.HAS_THREADS)
+
+fun PollYieldMillis(ms: I64) {
+	_ = ms
+}

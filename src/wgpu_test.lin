@@ -549,6 +549,7 @@ fun TestConcurrentDefaultLoader(t: ^testing.Test) {
 @Test
 fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
 	if !IsAvailable() {
+		t.Skip("wgpu_native shared library not available on host")
 		return
 	}
 	let before = LoadedLibraryPath()

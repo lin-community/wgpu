@@ -1,0 +1,1238 @@
+# Lin Programming Language — LLM Reference (lin 0.22.0-rc.1)
+
+> Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
+
+## Syntax & Anti-Hallucination Quick Reference
+- **Declarations**: `fun Name(a: I64, b: String) -> I64 { ... }`, `let x = 1` (immutable), `var y = 2` (mutable), `const N = 10`. Visibility: `pub`, `internal`, or private by default. No `fn`, `mut`, `:=`, or mandatory semicolons.
+- **Methods & Traits**: `def Point { pub fun Len(self) -> F64 { ... }; pub fun Move(var self, dx: F64) { ... } }` and `def Point: ToString { ... }` (use `def`, NOT `impl`).
+- **Types & Generics**: `I8/I16/I32/I64/I128/ISize`, `U8/U16/U32/U64/U128/USize`, `F16/F32/F64`, `Bool`, `Char`, `String`, `Unit` (`F16`/`I128`/`U128` are non-FFI-safe across `@Extern`/`@Export`). Generics use brackets: `List[T]`, `Map[K, V]`, `Set[T]`, `?T` (`Option[T]`), `T ! E` (`Result[T, E]`), `^T` (heap ref), `*T` (unsafe raw ptr).
+- **Literals & Strings**: list `[1, 2]`, map `["k": 1]`, empty map `[:]`, struct `Point{ x: 1; y: 2 }` (separate inline fields with `;` or newlines, NOT `,`), byte literal `b'a'`, string interpolation `"hi ${name}"`, multiline indent-stripped `"""..."""` (content begins on next line), and raw strings `#"no "escape""#` / `#"""..."""#`.
+- **Control Flow**: `if cond { ... } else { ... }`, `if let .Some(v) = opt { ... }`, `for x in xs { ... }`, `for cond { ... }` (NO `while` keyword), `match v { .Ok(x) => x; .Err(e) => ... }`, `defer { ... }`.
+- **Error Handling**: `Result[T, E]` is written `T ! E` with `.Ok(v)` / `.Err(e)`. Propagate errors with prefix `try expr` (NOT postfix `?`). Coalesce `?T` with `opt ?? fallback`.
+- **Concurrency**: `let tk = spawn { ... }; tk.Join()`, `Channel[T].New(cap)` (`ch <- v`, `<-ch`), `Mutex[T].New(init)` (`.With[R]((st) => ...)` / `.Get()` / `.Set(v)`).
+- **Attributes & Testing**: `@Test fun TestFoo(t: ^testing.Test)`, `@Bench fun BenchFoo(b: ^testing.Bench)`, `@Derive(.Ord, .ToString)`, `@When(BuildTarget.OS == .Windows)`, `@file:When(...)`, `@Embed("file")`, `@Extern("sym", abi: "c")`.
+- **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
+
+## Module `wgpu` [Requires: `HAS_THREADS`]
+Cross-platform `dynload`-backed dynamic WebGPU (`wgpu-native`) C API bindings.
+- `pub const ERR_LIBRARY_NOT_FOUND: I32`
+- `pub const ERR_SYMBOL_NOT_FOUND: I32`
+- `pub struct LoadError { pub code: I32 pub message: String }` — Error returned when loading the shared library or resolving a C symbol fails.
+- `pub fun LoadError.New(code: I32, message: String) -> LoadError`
+- `pub fun LoadError.ToString(self) -> String`
+- `pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String]` — Returns ordered candidate shared library names/paths for `osName`.
+- `pub fun CandidateLibraryPaths(overridePath: String) -> List[String]` — Returns candidate shared library paths for the current host, honoring `LIN_WGPU_LIB`.
+- `pub const WGPUBufferUsage_None: U64`
+- `pub const WGPUBufferUsage_MapRead: U64`
+- `pub const WGPUBufferUsage_MapWrite: U64`
+- `pub const WGPUBufferUsage_CopySrc: U64`
+- `pub const WGPUBufferUsage_CopyDst: U64`
+- `pub const WGPUBufferUsage_Index: U64`
+- `pub const WGPUBufferUsage_Vertex: U64`
+- `pub const WGPUBufferUsage_Uniform: U64`
+- `pub const WGPUBufferUsage_Storage: U64`
+- `pub const WGPUBufferUsage_Indirect: U64`
+- `pub const WGPUBufferUsage_QueryResolve: U64`
+- `pub const WGPUColorWriteMask_None: U64`
+- `pub const WGPUColorWriteMask_Red: U64`
+- `pub const WGPUColorWriteMask_Green: U64`
+- `pub const WGPUColorWriteMask_Blue: U64`
+- `pub const WGPUColorWriteMask_Alpha: U64`
+- `pub const WGPUColorWriteMask_All: U64`
+- `pub const WGPUMapMode_None: U64`
+- `pub const WGPUMapMode_Read: U64`
+- `pub const WGPUMapMode_Write: U64`
+- `pub const WGPUShaderStage_None: U64`
+- `pub const WGPUShaderStage_Vertex: U64`
+- `pub const WGPUShaderStage_Fragment: U64`
+- `pub const WGPUShaderStage_Compute: U64`
+- `pub const WGPUTextureUsage_None: U64`
+- `pub const WGPUTextureUsage_CopySrc: U64`
+- `pub const WGPUTextureUsage_CopyDst: U64`
+- `pub const WGPUTextureUsage_TextureBinding: U64`
+- `pub const WGPUTextureUsage_StorageBinding: U64`
+- `pub const WGPUTextureUsage_RenderAttachment: U64`
+- `pub const WGPUTextureUsage_TransientAttachment: U64`
+- `pub alias WGPUAdapterType = I32`
+- `pub const WGPUAdapterType_DiscreteGPU: I32`
+- `pub const WGPUAdapterType_IntegratedGPU: I32`
+- `pub const WGPUAdapterType_CPU: I32`
+- `pub const WGPUAdapterType_Unknown: I32`
+- `pub const WGPUAdapterType_Force32: I32`
+- `pub alias WGPUAddressMode = I32`
+- `pub const WGPUAddressMode_Undefined: I32`
+- `pub const WGPUAddressMode_ClampToEdge: I32`
+- `pub const WGPUAddressMode_Repeat: I32`
+- `pub const WGPUAddressMode_MirrorRepeat: I32`
+- `pub const WGPUAddressMode_Force32: I32`
+- `pub alias WGPUBackendType = I32`
+- `pub const WGPUBackendType_Undefined: I32`
+- `pub const WGPUBackendType_Null: I32`
+- `pub const WGPUBackendType_WebGPU: I32`
+- `pub const WGPUBackendType_D3D11: I32`
+- `pub const WGPUBackendType_D3D12: I32`
+- `pub const WGPUBackendType_Metal: I32`
+- `pub const WGPUBackendType_Vulkan: I32`
+- `pub const WGPUBackendType_OpenGL: I32`
+- `pub const WGPUBackendType_OpenGLES: I32`
+- `pub const WGPUBackendType_Force32: I32`
+- `pub alias WGPUBlendFactor = I32`
+- `pub const WGPUBlendFactor_Undefined: I32`
+- `pub const WGPUBlendFactor_Zero: I32`
+- `pub const WGPUBlendFactor_One: I32`
+- `pub const WGPUBlendFactor_Src: I32`
+- `pub const WGPUBlendFactor_OneMinusSrc: I32`
+- `pub const WGPUBlendFactor_SrcAlpha: I32`
+- `pub const WGPUBlendFactor_OneMinusSrcAlpha: I32`
+- `pub const WGPUBlendFactor_Dst: I32`
+- `pub const WGPUBlendFactor_OneMinusDst: I32`
+- `pub const WGPUBlendFactor_DstAlpha: I32`
+- `pub const WGPUBlendFactor_OneMinusDstAlpha: I32`
+- `pub const WGPUBlendFactor_SrcAlphaSaturated: I32`
+- `pub const WGPUBlendFactor_Constant: I32`
+- `pub const WGPUBlendFactor_OneMinusConstant: I32`
+- `pub const WGPUBlendFactor_Src1: I32`
+- `pub const WGPUBlendFactor_OneMinusSrc1: I32`
+- `pub const WGPUBlendFactor_Src1Alpha: I32`
+- `pub const WGPUBlendFactor_OneMinusSrc1Alpha: I32`
+- `pub const WGPUBlendFactor_Force32: I32`
+- `pub alias WGPUBlendOperation = I32`
+- `pub const WGPUBlendOperation_Undefined: I32`
+- `pub const WGPUBlendOperation_Add: I32`
+- `pub const WGPUBlendOperation_Subtract: I32`
+- `pub const WGPUBlendOperation_ReverseSubtract: I32`
+- `pub const WGPUBlendOperation_Min: I32`
+- `pub const WGPUBlendOperation_Max: I32`
+- `pub const WGPUBlendOperation_Force32: I32`
+- `pub alias WGPUBufferBindingType = I32`
+- `pub const WGPUBufferBindingType_BindingNotUsed: I32`
+- `pub const WGPUBufferBindingType_Undefined: I32`
+- `pub const WGPUBufferBindingType_Uniform: I32`
+- `pub const WGPUBufferBindingType_Storage: I32`
+- `pub const WGPUBufferBindingType_ReadOnlyStorage: I32`
+- `pub const WGPUBufferBindingType_Force32: I32`
+- `pub alias WGPUBufferMapState = I32`
+- `pub const WGPUBufferMapState_Unmapped: I32`
+- `pub const WGPUBufferMapState_Pending: I32`
+- `pub const WGPUBufferMapState_Mapped: I32`
+- `pub const WGPUBufferMapState_Force32: I32`
+- `pub alias WGPUCallbackMode = I32`
+- `pub const WGPUCallbackMode_WaitAnyOnly: I32`
+- `pub const WGPUCallbackMode_AllowProcessEvents: I32`
+- `pub const WGPUCallbackMode_AllowSpontaneous: I32`
+- `pub const WGPUCallbackMode_Force32: I32`
+- `pub alias WGPUCompareFunction = I32`
+- `pub const WGPUCompareFunction_Undefined: I32`
+- `pub const WGPUCompareFunction_Never: I32`
+- `pub const WGPUCompareFunction_Less: I32`
+- `pub const WGPUCompareFunction_Equal: I32`
+- `pub const WGPUCompareFunction_LessEqual: I32`
+- `pub const WGPUCompareFunction_Greater: I32`
+- `pub const WGPUCompareFunction_NotEqual: I32`
+- `pub const WGPUCompareFunction_GreaterEqual: I32`
+- `pub const WGPUCompareFunction_Always: I32`
+- `pub const WGPUCompareFunction_Force32: I32`
+- `pub alias WGPUCompilationInfoRequestStatus = I32`
+- `pub const WGPUCompilationInfoRequestStatus_Success: I32`
+- `pub const WGPUCompilationInfoRequestStatus_CallbackCancelled: I32`
+- `pub const WGPUCompilationInfoRequestStatus_Force32: I32`
+- `pub alias WGPUCompilationMessageType = I32`
+- `pub const WGPUCompilationMessageType_Error: I32`
+- `pub const WGPUCompilationMessageType_Warning: I32`
+- `pub const WGPUCompilationMessageType_Info: I32`
+- `pub const WGPUCompilationMessageType_Force32: I32`
+- `pub alias WGPUComponentSwizzle = I32`
+- `pub const WGPUComponentSwizzle_Undefined: I32`
+- `pub const WGPUComponentSwizzle_Zero: I32`
+- `pub const WGPUComponentSwizzle_One: I32`
+- `pub const WGPUComponentSwizzle_R: I32`
+- `pub const WGPUComponentSwizzle_G: I32`
+- `pub const WGPUComponentSwizzle_B: I32`
+- `pub const WGPUComponentSwizzle_A: I32`
+- `pub const WGPUComponentSwizzle_Force32: I32`
+- `pub alias WGPUCompositeAlphaMode = I32`
+- `pub const WGPUCompositeAlphaMode_Auto: I32`
+- `pub const WGPUCompositeAlphaMode_Opaque: I32`
+- `pub const WGPUCompositeAlphaMode_Premultiplied: I32`
+- `pub const WGPUCompositeAlphaMode_Unpremultiplied: I32`
+- `pub const WGPUCompositeAlphaMode_Inherit: I32`
+- `pub const WGPUCompositeAlphaMode_Force32: I32`
+- `pub alias WGPUCreatePipelineAsyncStatus = I32`
+- `pub const WGPUCreatePipelineAsyncStatus_Success: I32`
+- `pub const WGPUCreatePipelineAsyncStatus_CallbackCancelled: I32`
+- `pub const WGPUCreatePipelineAsyncStatus_ValidationError: I32`
+- `pub const WGPUCreatePipelineAsyncStatus_InternalError: I32`
+- `pub const WGPUCreatePipelineAsyncStatus_Force32: I32`
+- `pub alias WGPUCullMode = I32`
+- `pub const WGPUCullMode_Undefined: I32`
+- `pub const WGPUCullMode_None: I32`
+- `pub const WGPUCullMode_Front: I32`
+- `pub const WGPUCullMode_Back: I32`
+- `pub const WGPUCullMode_Force32: I32`
+- `pub alias WGPUDeviceLostReason = I32`
+- `pub const WGPUDeviceLostReason_Unknown: I32`
+- `pub const WGPUDeviceLostReason_Destroyed: I32`
+- `pub const WGPUDeviceLostReason_CallbackCancelled: I32`
+- `pub const WGPUDeviceLostReason_FailedCreation: I32`
+- `pub const WGPUDeviceLostReason_Force32: I32`
+- `pub alias WGPUErrorFilter = I32`
+- `pub const WGPUErrorFilter_Validation: I32`
+- `pub const WGPUErrorFilter_OutOfMemory: I32`
+- `pub const WGPUErrorFilter_Internal: I32`
+- `pub const WGPUErrorFilter_Force32: I32`
+- `pub alias WGPUErrorType = I32`
+- `pub const WGPUErrorType_NoError: I32`
+- `pub const WGPUErrorType_Validation: I32`
+- `pub const WGPUErrorType_OutOfMemory: I32`
+- `pub const WGPUErrorType_Internal: I32`
+- `pub const WGPUErrorType_Unknown: I32`
+- `pub const WGPUErrorType_Force32: I32`
+- `pub alias WGPUFeatureLevel = I32`
+- `pub const WGPUFeatureLevel_Undefined: I32`
+- `pub const WGPUFeatureLevel_Compatibility: I32`
+- `pub const WGPUFeatureLevel_Core: I32`
+- `pub const WGPUFeatureLevel_Force32: I32`
+- `pub alias WGPUFeatureName = I32`
+- `pub const WGPUFeatureName_CoreFeaturesAndLimits: I32`
+- `pub const WGPUFeatureName_DepthClipControl: I32`
+- `pub const WGPUFeatureName_Depth32FloatStencil8: I32`
+- `pub const WGPUFeatureName_TextureCompressionBC: I32`
+- `pub const WGPUFeatureName_TextureCompressionBCSliced3D: I32`
+- `pub const WGPUFeatureName_TextureCompressionETC2: I32`
+- `pub const WGPUFeatureName_TextureCompressionASTC: I32`
+- `pub const WGPUFeatureName_TextureCompressionASTCSliced3D: I32`
+- `pub const WGPUFeatureName_TimestampQuery: I32`
+- `pub const WGPUFeatureName_IndirectFirstInstance: I32`
+- `pub const WGPUFeatureName_ShaderF16: I32`
+- `pub const WGPUFeatureName_RG11B10UfloatRenderable: I32`
+- `pub const WGPUFeatureName_BGRA8UnormStorage: I32`
+- `pub const WGPUFeatureName_Float32Filterable: I32`
+- `pub const WGPUFeatureName_Float32Blendable: I32`
+- `pub const WGPUFeatureName_ClipDistances: I32`
+- `pub const WGPUFeatureName_DualSourceBlending: I32`
+- `pub const WGPUFeatureName_Subgroups: I32`
+- `pub const WGPUFeatureName_TextureFormatsTier1: I32`
+- `pub const WGPUFeatureName_TextureFormatsTier2: I32`
+- `pub const WGPUFeatureName_PrimitiveIndex: I32`
+- `pub const WGPUFeatureName_TextureComponentSwizzle: I32`
+- `pub const WGPUFeatureName_SubgroupSizeControl: I32`
+- `pub const WGPUFeatureName_TextureCompressionUnaligned: I32`
+- `pub const WGPUFeatureName_AtomicVec2uMinMax: I32`
+- `pub const WGPUFeatureName_Force32: I32`
+- `pub alias WGPUFilterMode = I32`
+- `pub const WGPUFilterMode_Undefined: I32`
+- `pub const WGPUFilterMode_Nearest: I32`
+- `pub const WGPUFilterMode_Linear: I32`
+- `pub const WGPUFilterMode_Force32: I32`
+- `pub alias WGPUFrontFace = I32`
+- `pub const WGPUFrontFace_Undefined: I32`
+- `pub const WGPUFrontFace_CCW: I32`
+- `pub const WGPUFrontFace_CW: I32`
+- `pub const WGPUFrontFace_Force32: I32`
+- `pub alias WGPUIndexFormat = I32`
+- `pub const WGPUIndexFormat_Undefined: I32`
+- `pub const WGPUIndexFormat_Uint16: I32`
+- `pub const WGPUIndexFormat_Uint32: I32`
+- `pub const WGPUIndexFormat_Force32: I32`
+- `pub alias WGPUInstanceFeatureName = I32`
+- `pub const WGPUInstanceFeatureName_TimedWaitAny: I32`
+- `pub const WGPUInstanceFeatureName_ShaderSourceSPIRV: I32`
+- `pub const WGPUInstanceFeatureName_MultipleDevicesPerAdapter: I32`
+- `pub const WGPUInstanceFeatureName_Force32: I32`
+- `pub alias WGPULoadOp = I32`
+- `pub const WGPULoadOp_Undefined: I32`
+- `pub const WGPULoadOp_Load: I32`
+- `pub const WGPULoadOp_Clear: I32`
+- `pub const WGPULoadOp_Force32: I32`
+- `pub alias WGPUMapAsyncStatus = I32`
+- `pub const WGPUMapAsyncStatus_Success: I32`
+- `pub const WGPUMapAsyncStatus_CallbackCancelled: I32`
+- `pub const WGPUMapAsyncStatus_Error: I32`
+- `pub const WGPUMapAsyncStatus_Aborted: I32`
+- `pub const WGPUMapAsyncStatus_Force32: I32`
+- `pub alias WGPUMipmapFilterMode = I32`
+- `pub const WGPUMipmapFilterMode_Undefined: I32`
+- `pub const WGPUMipmapFilterMode_Nearest: I32`
+- `pub const WGPUMipmapFilterMode_Linear: I32`
+- `pub const WGPUMipmapFilterMode_Force32: I32`
+- `pub alias WGPUOptionalBool = I32`
+- `pub const WGPUOptionalBool_False: I32`
+- `pub const WGPUOptionalBool_True: I32`
+- `pub const WGPUOptionalBool_Undefined: I32`
+- `pub const WGPUOptionalBool_Force32: I32`
+- `pub alias WGPUPopErrorScopeStatus = I32`
+- `pub const WGPUPopErrorScopeStatus_Success: I32`
+- `pub const WGPUPopErrorScopeStatus_CallbackCancelled: I32`
+- `pub const WGPUPopErrorScopeStatus_Error: I32`
+- `pub const WGPUPopErrorScopeStatus_Force32: I32`
+- `pub alias WGPUPowerPreference = I32`
+- `pub const WGPUPowerPreference_Undefined: I32`
+- `pub const WGPUPowerPreference_LowPower: I32`
+- `pub const WGPUPowerPreference_HighPerformance: I32`
+- `pub const WGPUPowerPreference_Force32: I32`
+- `pub alias WGPUPredefinedColorSpace = I32`
+- `pub const WGPUPredefinedColorSpace_SRGB: I32`
+- `pub const WGPUPredefinedColorSpace_DisplayP3: I32`
+- `pub const WGPUPredefinedColorSpace_Force32: I32`
+- `pub alias WGPUPresentMode = I32`
+- `pub const WGPUPresentMode_Undefined: I32`
+- `pub const WGPUPresentMode_Fifo: I32`
+- `pub const WGPUPresentMode_FifoRelaxed: I32`
+- `pub const WGPUPresentMode_Immediate: I32`
+- `pub const WGPUPresentMode_Mailbox: I32`
+- `pub const WGPUPresentMode_Force32: I32`
+- `pub alias WGPUPrimitiveTopology = I32`
+- `pub const WGPUPrimitiveTopology_Undefined: I32`
+- `pub const WGPUPrimitiveTopology_PointList: I32`
+- `pub const WGPUPrimitiveTopology_LineList: I32`
+- `pub const WGPUPrimitiveTopology_LineStrip: I32`
+- `pub const WGPUPrimitiveTopology_TriangleList: I32`
+- `pub const WGPUPrimitiveTopology_TriangleStrip: I32`
+- `pub const WGPUPrimitiveTopology_Force32: I32`
+- `pub alias WGPUQueryType = I32`
+- `pub const WGPUQueryType_Occlusion: I32`
+- `pub const WGPUQueryType_Timestamp: I32`
+- `pub const WGPUQueryType_Force32: I32`
+- `pub alias WGPUQueueWorkDoneStatus = I32`
+- `pub const WGPUQueueWorkDoneStatus_Success: I32`
+- `pub const WGPUQueueWorkDoneStatus_CallbackCancelled: I32`
+- `pub const WGPUQueueWorkDoneStatus_Error: I32`
+- `pub const WGPUQueueWorkDoneStatus_Force32: I32`
+- `pub alias WGPURequestAdapterStatus = I32`
+- `pub const WGPURequestAdapterStatus_Success: I32`
+- `pub const WGPURequestAdapterStatus_CallbackCancelled: I32`
+- `pub const WGPURequestAdapterStatus_Unavailable: I32`
+- `pub const WGPURequestAdapterStatus_Error: I32`
+- `pub const WGPURequestAdapterStatus_Force32: I32`
+- `pub alias WGPURequestDeviceStatus = I32`
+- `pub const WGPURequestDeviceStatus_Success: I32`
+- `pub const WGPURequestDeviceStatus_CallbackCancelled: I32`
+- `pub const WGPURequestDeviceStatus_Error: I32`
+- `pub const WGPURequestDeviceStatus_Force32: I32`
+- `pub alias WGPUSamplerBindingType = I32`
+- `pub const WGPUSamplerBindingType_BindingNotUsed: I32`
+- `pub const WGPUSamplerBindingType_Undefined: I32`
+- `pub const WGPUSamplerBindingType_Filtering: I32`
+- `pub const WGPUSamplerBindingType_NonFiltering: I32`
+- `pub const WGPUSamplerBindingType_Comparison: I32`
+- `pub const WGPUSamplerBindingType_Force32: I32`
+- `pub alias WGPUStatus = I32`
+- `pub const WGPUStatus_Success: I32`
+- `pub const WGPUStatus_Error: I32`
+- `pub const WGPUStatus_Force32: I32`
+- `pub alias WGPUStencilOperation = I32`
+- `pub const WGPUStencilOperation_Undefined: I32`
+- `pub const WGPUStencilOperation_Keep: I32`
+- `pub const WGPUStencilOperation_Zero: I32`
+- `pub const WGPUStencilOperation_Replace: I32`
+- `pub const WGPUStencilOperation_Invert: I32`
+- `pub const WGPUStencilOperation_IncrementClamp: I32`
+- `pub const WGPUStencilOperation_DecrementClamp: I32`
+- `pub const WGPUStencilOperation_IncrementWrap: I32`
+- `pub const WGPUStencilOperation_DecrementWrap: I32`
+- `pub const WGPUStencilOperation_Force32: I32`
+- `pub alias WGPUStorageTextureAccess = I32`
+- `pub const WGPUStorageTextureAccess_BindingNotUsed: I32`
+- `pub const WGPUStorageTextureAccess_Undefined: I32`
+- `pub const WGPUStorageTextureAccess_WriteOnly: I32`
+- `pub const WGPUStorageTextureAccess_ReadOnly: I32`
+- `pub const WGPUStorageTextureAccess_ReadWrite: I32`
+- `pub const WGPUStorageTextureAccess_Force32: I32`
+- `pub alias WGPUStoreOp = I32`
+- `pub const WGPUStoreOp_Undefined: I32`
+- `pub const WGPUStoreOp_Store: I32`
+- `pub const WGPUStoreOp_Discard: I32`
+- `pub const WGPUStoreOp_Force32: I32`
+- `pub alias WGPUSType = I32`
+- `pub const WGPUSType_ShaderSourceSPIRV: I32`
+- `pub const WGPUSType_ShaderSourceWGSL: I32`
+- `pub const WGPUSType_RenderPassMaxDrawCount: I32`
+- `pub const WGPUSType_SurfaceSourceMetalLayer: I32`
+- `pub const WGPUSType_SurfaceSourceWindowsHWND: I32`
+- `pub const WGPUSType_SurfaceSourceXlibWindow: I32`
+- `pub const WGPUSType_SurfaceSourceWaylandSurface: I32`
+- `pub const WGPUSType_SurfaceSourceAndroidNativeWindow: I32`
+- `pub const WGPUSType_SurfaceSourceXCBWindow: I32`
+- `pub const WGPUSType_SurfaceColorManagement: I32`
+- `pub const WGPUSType_RequestAdapterWebXROptions: I32`
+- `pub const WGPUSType_TextureComponentSwizzleDescriptor: I32`
+- `pub const WGPUSType_ExternalTextureBindingLayout: I32`
+- `pub const WGPUSType_ExternalTextureBindingEntry: I32`
+- `pub const WGPUSType_CompatibilityModeLimits: I32`
+- `pub const WGPUSType_TextureBindingViewDimension: I32`
+- `pub const WGPUSType_Force32: I32`
+- `pub alias WGPUSurfaceGetCurrentTextureStatus = I32`
+- `pub const WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal: I32`
+- `pub const WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal: I32`
+- `pub const WGPUSurfaceGetCurrentTextureStatus_Timeout: I32`
+- `pub const WGPUSurfaceGetCurrentTextureStatus_Outdated: I32`
+- `pub const WGPUSurfaceGetCurrentTextureStatus_Lost: I32`
+- `pub const WGPUSurfaceGetCurrentTextureStatus_Error: I32`
+- `pub const WGPUSurfaceGetCurrentTextureStatus_Force32: I32`
+- `pub alias WGPUTextureAspect = I32`
+- `pub const WGPUTextureAspect_Undefined: I32`
+- `pub const WGPUTextureAspect_All: I32`
+- `pub const WGPUTextureAspect_StencilOnly: I32`
+- `pub const WGPUTextureAspect_DepthOnly: I32`
+- `pub const WGPUTextureAspect_Force32: I32`
+- `pub alias WGPUTextureDimension = I32`
+- `pub const WGPUTextureDimension_Undefined: I32`
+- `pub const WGPUTextureDimension_1D: I32`
+- `pub const WGPUTextureDimension_2D: I32`
+- `pub const WGPUTextureDimension_3D: I32`
+- `pub const WGPUTextureDimension_Force32: I32`
+- `pub alias WGPUTextureFormat = I32`
+- `pub const WGPUTextureFormat_Undefined: I32`
+- `pub const WGPUTextureFormat_R8Unorm: I32`
+- `pub const WGPUTextureFormat_R8Snorm: I32`
+- `pub const WGPUTextureFormat_R8Uint: I32`
+- `pub const WGPUTextureFormat_R8Sint: I32`
+- `pub const WGPUTextureFormat_R16Unorm: I32`
+- `pub const WGPUTextureFormat_R16Snorm: I32`
+- `pub const WGPUTextureFormat_R16Uint: I32`
+- `pub const WGPUTextureFormat_R16Sint: I32`
+- `pub const WGPUTextureFormat_R16Float: I32`
+- `pub const WGPUTextureFormat_RG8Unorm: I32`
+- `pub const WGPUTextureFormat_RG8Snorm: I32`
+- `pub const WGPUTextureFormat_RG8Uint: I32`
+- `pub const WGPUTextureFormat_RG8Sint: I32`
+- `pub const WGPUTextureFormat_R32Float: I32`
+- `pub const WGPUTextureFormat_R32Uint: I32`
+- `pub const WGPUTextureFormat_R32Sint: I32`
+- `pub const WGPUTextureFormat_RG16Unorm: I32`
+- `pub const WGPUTextureFormat_RG16Snorm: I32`
+- `pub const WGPUTextureFormat_RG16Uint: I32`
+- `pub const WGPUTextureFormat_RG16Sint: I32`
+- `pub const WGPUTextureFormat_RG16Float: I32`
+- `pub const WGPUTextureFormat_RGBA8Unorm: I32`
+- `pub const WGPUTextureFormat_RGBA8UnormSrgb: I32`
+- `pub const WGPUTextureFormat_RGBA8Snorm: I32`
+- `pub const WGPUTextureFormat_RGBA8Uint: I32`
+- `pub const WGPUTextureFormat_RGBA8Sint: I32`
+- `pub const WGPUTextureFormat_BGRA8Unorm: I32`
+- `pub const WGPUTextureFormat_BGRA8UnormSrgb: I32`
+- `pub const WGPUTextureFormat_RGB10A2Uint: I32`
+- `pub const WGPUTextureFormat_RGB10A2Unorm: I32`
+- `pub const WGPUTextureFormat_RG11B10Ufloat: I32`
+- `pub const WGPUTextureFormat_RGB9E5Ufloat: I32`
+- `pub const WGPUTextureFormat_RG32Float: I32`
+- `pub const WGPUTextureFormat_RG32Uint: I32`
+- `pub const WGPUTextureFormat_RG32Sint: I32`
+- `pub const WGPUTextureFormat_RGBA16Unorm: I32`
+- `pub const WGPUTextureFormat_RGBA16Snorm: I32`
+- `pub const WGPUTextureFormat_RGBA16Uint: I32`
+- `pub const WGPUTextureFormat_RGBA16Sint: I32`
+- `pub const WGPUTextureFormat_RGBA16Float: I32`
+- `pub const WGPUTextureFormat_RGBA32Float: I32`
+- `pub const WGPUTextureFormat_RGBA32Uint: I32`
+- `pub const WGPUTextureFormat_RGBA32Sint: I32`
+- `pub const WGPUTextureFormat_Stencil8: I32`
+- `pub const WGPUTextureFormat_Depth16Unorm: I32`
+- `pub const WGPUTextureFormat_Depth24Plus: I32`
+- `pub const WGPUTextureFormat_Depth24PlusStencil8: I32`
+- `pub const WGPUTextureFormat_Depth32Float: I32`
+- `pub const WGPUTextureFormat_Depth32FloatStencil8: I32`
+- `pub const WGPUTextureFormat_BC1RGBAUnorm: I32`
+- `pub const WGPUTextureFormat_BC1RGBAUnormSrgb: I32`
+- `pub const WGPUTextureFormat_BC2RGBAUnorm: I32`
+- `pub const WGPUTextureFormat_BC2RGBAUnormSrgb: I32`
+- `pub const WGPUTextureFormat_BC3RGBAUnorm: I32`
+- `pub const WGPUTextureFormat_BC3RGBAUnormSrgb: I32`
+- `pub const WGPUTextureFormat_BC4RUnorm: I32`
+- `pub const WGPUTextureFormat_BC4RSnorm: I32`
+- `pub const WGPUTextureFormat_BC5RGUnorm: I32`
+- `pub const WGPUTextureFormat_BC5RGSnorm: I32`
+- `pub const WGPUTextureFormat_BC6HRGBUfloat: I32`
+- `pub const WGPUTextureFormat_BC6HRGBFloat: I32`
+- `pub const WGPUTextureFormat_BC7RGBAUnorm: I32`
+- `pub const WGPUTextureFormat_BC7RGBAUnormSrgb: I32`
+- `pub const WGPUTextureFormat_ETC2RGB8Unorm: I32`
+- `pub const WGPUTextureFormat_ETC2RGB8UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ETC2RGB8A1Unorm: I32`
+- `pub const WGPUTextureFormat_ETC2RGB8A1UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ETC2RGBA8Unorm: I32`
+- `pub const WGPUTextureFormat_ETC2RGBA8UnormSrgb: I32`
+- `pub const WGPUTextureFormat_EACR11Unorm: I32`
+- `pub const WGPUTextureFormat_EACR11Snorm: I32`
+- `pub const WGPUTextureFormat_EACRG11Unorm: I32`
+- `pub const WGPUTextureFormat_EACRG11Snorm: I32`
+- `pub const WGPUTextureFormat_ASTC4x4Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC4x4UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC5x4Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC5x4UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC5x5Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC5x5UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC6x5Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC6x5UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC6x6Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC6x6UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC8x5Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC8x5UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC8x6Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC8x6UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC8x8Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC8x8UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC10x5Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC10x5UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC10x6Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC10x6UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC10x8Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC10x8UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC10x10Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC10x10UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC12x10Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC12x10UnormSrgb: I32`
+- `pub const WGPUTextureFormat_ASTC12x12Unorm: I32`
+- `pub const WGPUTextureFormat_ASTC12x12UnormSrgb: I32`
+- `pub const WGPUTextureFormat_Force32: I32`
+- `pub alias WGPUTextureSampleType = I32`
+- `pub const WGPUTextureSampleType_BindingNotUsed: I32`
+- `pub const WGPUTextureSampleType_Undefined: I32`
+- `pub const WGPUTextureSampleType_Float: I32`
+- `pub const WGPUTextureSampleType_UnfilterableFloat: I32`
+- `pub const WGPUTextureSampleType_Depth: I32`
+- `pub const WGPUTextureSampleType_Sint: I32`
+- `pub const WGPUTextureSampleType_Uint: I32`
+- `pub const WGPUTextureSampleType_Force32: I32`
+- `pub alias WGPUTextureViewDimension = I32`
+- `pub const WGPUTextureViewDimension_Undefined: I32`
+- `pub const WGPUTextureViewDimension_1D: I32`
+- `pub const WGPUTextureViewDimension_2D: I32`
+- `pub const WGPUTextureViewDimension_2DArray: I32`
+- `pub const WGPUTextureViewDimension_Cube: I32`
+- `pub const WGPUTextureViewDimension_CubeArray: I32`
+- `pub const WGPUTextureViewDimension_3D: I32`
+- `pub const WGPUTextureViewDimension_Force32: I32`
+- `pub alias WGPUToneMappingMode = I32`
+- `pub const WGPUToneMappingMode_Standard: I32`
+- `pub const WGPUToneMappingMode_Extended: I32`
+- `pub const WGPUToneMappingMode_Force32: I32`
+- `pub alias WGPUVertexFormat = I32`
+- `pub const WGPUVertexFormat_Uint8: I32`
+- `pub const WGPUVertexFormat_Uint8x2: I32`
+- `pub const WGPUVertexFormat_Uint8x4: I32`
+- `pub const WGPUVertexFormat_Sint8: I32`
+- `pub const WGPUVertexFormat_Sint8x2: I32`
+- `pub const WGPUVertexFormat_Sint8x4: I32`
+- `pub const WGPUVertexFormat_Unorm8: I32`
+- `pub const WGPUVertexFormat_Unorm8x2: I32`
+- `pub const WGPUVertexFormat_Unorm8x4: I32`
+- `pub const WGPUVertexFormat_Snorm8: I32`
+- `pub const WGPUVertexFormat_Snorm8x2: I32`
+- `pub const WGPUVertexFormat_Snorm8x4: I32`
+- `pub const WGPUVertexFormat_Uint16: I32`
+- `pub const WGPUVertexFormat_Uint16x2: I32`
+- `pub const WGPUVertexFormat_Uint16x4: I32`
+- `pub const WGPUVertexFormat_Sint16: I32`
+- `pub const WGPUVertexFormat_Sint16x2: I32`
+- `pub const WGPUVertexFormat_Sint16x4: I32`
+- `pub const WGPUVertexFormat_Unorm16: I32`
+- `pub const WGPUVertexFormat_Unorm16x2: I32`
+- `pub const WGPUVertexFormat_Unorm16x4: I32`
+- `pub const WGPUVertexFormat_Snorm16: I32`
+- `pub const WGPUVertexFormat_Snorm16x2: I32`
+- `pub const WGPUVertexFormat_Snorm16x4: I32`
+- `pub const WGPUVertexFormat_Float16: I32`
+- `pub const WGPUVertexFormat_Float16x2: I32`
+- `pub const WGPUVertexFormat_Float16x4: I32`
+- `pub const WGPUVertexFormat_Float32: I32`
+- `pub const WGPUVertexFormat_Float32x2: I32`
+- `pub const WGPUVertexFormat_Float32x3: I32`
+- `pub const WGPUVertexFormat_Float32x4: I32`
+- `pub const WGPUVertexFormat_Uint32: I32`
+- `pub const WGPUVertexFormat_Uint32x2: I32`
+- `pub const WGPUVertexFormat_Uint32x3: I32`
+- `pub const WGPUVertexFormat_Uint32x4: I32`
+- `pub const WGPUVertexFormat_Sint32: I32`
+- `pub const WGPUVertexFormat_Sint32x2: I32`
+- `pub const WGPUVertexFormat_Sint32x3: I32`
+- `pub const WGPUVertexFormat_Sint32x4: I32`
+- `pub const WGPUVertexFormat_Unorm10_10_10_2: I32`
+- `pub const WGPUVertexFormat_Unorm8x4BGRA: I32`
+- `pub const WGPUVertexFormat_Snorm10_10_10_2: I32`
+- `pub const WGPUVertexFormat_Force32: I32`
+- `pub alias WGPUVertexStepMode = I32`
+- `pub const WGPUVertexStepMode_Undefined: I32`
+- `pub const WGPUVertexStepMode_Vertex: I32`
+- `pub const WGPUVertexStepMode_Instance: I32`
+- `pub const WGPUVertexStepMode_Force32: I32`
+- `pub alias WGPUWaitStatus = I32`
+- `pub const WGPUWaitStatus_Success: I32`
+- `pub const WGPUWaitStatus_TimedOut: I32`
+- `pub const WGPUWaitStatus_Error: I32`
+- `pub const WGPUWaitStatus_Force32: I32`
+- `pub alias WGPUWGSLLanguageFeatureName = I32`
+- `pub const WGPUWGSLLanguageFeatureName_ReadonlyAndReadwriteStorageTextures: I32`
+- `pub const WGPUWGSLLanguageFeatureName_Packed4x8IntegerDotProduct: I32`
+- `pub const WGPUWGSLLanguageFeatureName_UnrestrictedPointerParameters: I32`
+- `pub const WGPUWGSLLanguageFeatureName_PointerCompositeAccess: I32`
+- `pub const WGPUWGSLLanguageFeatureName_UniformBufferStandardLayout: I32`
+- `pub const WGPUWGSLLanguageFeatureName_SubgroupId: I32`
+- `pub const WGPUWGSLLanguageFeatureName_TextureAndSamplerLet: I32`
+- `pub const WGPUWGSLLanguageFeatureName_SubgroupUniformity: I32`
+- `pub const WGPUWGSLLanguageFeatureName_TextureFormatsTier1: I32`
+- `pub const WGPUWGSLLanguageFeatureName_LinearIndexing: I32`
+- `pub const WGPUWGSLLanguageFeatureName_ImmediateAddressSpace: I32`
+- `pub const WGPUWGSLLanguageFeatureName_BufferView: I32`
+- `pub const WGPUWGSLLanguageFeatureName_SwizzleAssignment: I32`
+- `pub const WGPUWGSLLanguageFeatureName_FragmentDepth: I32`
+- `pub const WGPUWGSLLanguageFeatureName_Force32: I32`
+- `pub struct WGPUStringView { pub data: Option[*U8] pub length: USize }`
+- `pub alias WGPUAdapterImpl = ffi.CVoid`
+- `pub alias WGPUBindGroupImpl = ffi.CVoid`
+- `pub alias WGPUBindGroupLayoutImpl = ffi.CVoid`
+- `pub alias WGPUBufferImpl = ffi.CVoid`
+- `pub alias WGPUCommandBufferImpl = ffi.CVoid`
+- `pub alias WGPUCommandEncoderImpl = ffi.CVoid`
+- `pub alias WGPUComputePassEncoderImpl = ffi.CVoid`
+- `pub alias WGPUComputePipelineImpl = ffi.CVoid`
+- `pub alias WGPUDeviceImpl = ffi.CVoid`
+- `pub alias WGPUExternalTextureImpl = ffi.CVoid`
+- `pub alias WGPUInstanceImpl = ffi.CVoid`
+- `pub alias WGPUPipelineLayoutImpl = ffi.CVoid`
+- `pub alias WGPUQuerySetImpl = ffi.CVoid`
+- `pub alias WGPUQueueImpl = ffi.CVoid`
+- `pub alias WGPURenderBundleImpl = ffi.CVoid`
+- `pub alias WGPURenderBundleEncoderImpl = ffi.CVoid`
+- `pub alias WGPURenderPassEncoderImpl = ffi.CVoid`
+- `pub alias WGPURenderPipelineImpl = ffi.CVoid`
+- `pub alias WGPUSamplerImpl = ffi.CVoid`
+- `pub alias WGPUShaderModuleImpl = ffi.CVoid`
+- `pub alias WGPUSurfaceImpl = ffi.CVoid`
+- `pub alias WGPUTextureImpl = ffi.CVoid`
+- `pub alias WGPUTextureViewImpl = ffi.CVoid`
+- `pub struct WGPUAdapterInfo { pub nextInChain: Option[*WGPUChainedStruct] pub vendor: WGPUStringView pub architecture: WGPUStringView pub device: WGPUStringView pub description: WGPUStringView pub backendType: WGPUBackendType pub adapterType: WGPUAdapterType pub vendorID: U32 pub deviceID: U32 pub subgroupMinSize: U32 pub subgroupMaxSize: U32 }`
+- `pub struct WGPUBlendComponent { pub operation: WGPUBlendOperation pub srcFactor: WGPUBlendFactor pub dstFactor: WGPUBlendFactor }`
+- `pub struct WGPUBufferBindingLayout { pub nextInChain: Option[*WGPUChainedStruct] pub type_: WGPUBufferBindingType pub hasDynamicOffset: WGPUBool pub minBindingSize: U64 }`
+- `pub struct WGPUBufferDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub usage: WGPUBufferUsage pub size: U64 pub mappedAtCreation: WGPUBool }`
+- `pub struct WGPUColor { pub r: F64 pub g: F64 pub b: F64 pub a: F64 }`
+- `pub struct WGPUCommandBufferDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView }`
+- `pub struct WGPUCommandEncoderDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView }`
+- `pub struct WGPUCompatibilityModeLimits { pub chain: WGPUChainedStruct pub maxStorageBuffersInVertexStage: U32 pub maxStorageTexturesInVertexStage: U32 pub maxStorageBuffersInFragmentStage: U32 pub maxStorageTexturesInFragmentStage: U32 }`
+- `pub struct WGPUCompilationMessage { pub nextInChain: Option[*WGPUChainedStruct] pub message: WGPUStringView pub type_: WGPUCompilationMessageType pub lineNum: U64 pub linePos: U64 pub offset: U64 pub length: U64 }`
+- `pub struct WGPUConstantEntry { pub nextInChain: Option[*WGPUChainedStruct] pub key: WGPUStringView pub value: F64 }`
+- `pub struct WGPUExtent3D { pub width: U32 pub height: U32 pub depthOrArrayLayers: U32 }`
+- `pub struct WGPUExternalTextureBindingEntry { pub chain: WGPUChainedStruct pub externalTexture: WGPUExternalTexture }`
+- `pub struct WGPUExternalTextureBindingLayout { pub chain: WGPUChainedStruct }`
+- `pub struct WGPUFuture { pub id: U64 }`
+- `pub struct WGPUInstanceLimits { pub nextInChain: Option[*WGPUChainedStruct] pub timedWaitAnyMaxCount: USize }`
+- `pub struct WGPUMultisampleState { pub nextInChain: Option[*WGPUChainedStruct] pub count: U32 pub mask: U32 pub alphaToCoverageEnabled: WGPUBool }`
+- `pub struct WGPUOrigin3D { pub x: U32 pub y: U32 pub z: U32 }`
+- `pub struct WGPUPassTimestampWrites { pub nextInChain: Option[*WGPUChainedStruct] pub querySet: WGPUQuerySet pub beginningOfPassWriteIndex: U32 pub endOfPassWriteIndex: U32 }`
+- `pub struct WGPUPipelineLayoutDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub bindGroupLayoutCount: USize pub bindGroupLayouts: Option[*WGPUBindGroupLayout] pub immediateSize: U32 }`
+- `pub struct WGPUPrimitiveState { pub nextInChain: Option[*WGPUChainedStruct] pub topology: WGPUPrimitiveTopology pub stripIndexFormat: WGPUIndexFormat pub frontFace: WGPUFrontFace pub cullMode: WGPUCullMode pub unclippedDepth: WGPUBool }`
+- `pub struct WGPUQuerySetDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub type_: WGPUQueryType pub count: U32 }`
+- `pub struct WGPUQueueDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView }`
+- `pub struct WGPURenderBundleDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView }`
+- `pub struct WGPURenderBundleEncoderDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub colorFormatCount: USize pub colorFormats: Option[*WGPUTextureFormat] pub depthStencilFormat: WGPUTextureFormat pub sampleCount: U32 pub depthReadOnly: WGPUBool pub stencilReadOnly: WGPUBool }`
+- `pub struct WGPURenderPassDepthStencilAttachment { pub nextInChain: Option[*WGPUChainedStruct] pub view: WGPUTextureView pub depthLoadOp: WGPULoadOp pub depthStoreOp: WGPUStoreOp pub depthClearValue: F32 pub depthReadOnly: WGPUBool pub stencilLoadOp: WGPULoadOp pub stencilStoreOp: WGPUStoreOp pub stencilClearValue: U32 pub stencilReadOnly: WGPUBool }`
+- `pub struct WGPURenderPassMaxDrawCount { pub chain: WGPUChainedStruct pub maxDrawCount: U64 }`
+- `pub struct WGPURequestAdapterWebXROptions { pub chain: WGPUChainedStruct pub xrCompatible: WGPUBool }`
+- `pub struct WGPUSamplerBindingLayout { pub nextInChain: Option[*WGPUChainedStruct] pub type_: WGPUSamplerBindingType }`
+- `pub struct WGPUSamplerDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub addressModeU: WGPUAddressMode pub addressModeV: WGPUAddressMode pub addressModeW: WGPUAddressMode pub magFilter: WGPUFilterMode pub minFilter: WGPUFilterMode pub mipmapFilter: WGPUMipmapFilterMode pub lodMinClamp: F32 pub lodMaxClamp: F32 pub compare: WGPUCompareFunction pub maxAnisotropy: U16 }`
+- `pub struct WGPUShaderSourceSPIRV { pub chain: WGPUChainedStruct pub codeSize: U32 pub code: Option[*U32] }`
+- `pub struct WGPUShaderSourceWGSL { pub chain: WGPUChainedStruct pub code: WGPUStringView }`
+- `pub struct WGPUStencilFaceState { pub compare: WGPUCompareFunction pub failOp: WGPUStencilOperation pub depthFailOp: WGPUStencilOperation pub passOp: WGPUStencilOperation }`
+- `pub struct WGPUStorageTextureBindingLayout { pub nextInChain: Option[*WGPUChainedStruct] pub access: WGPUStorageTextureAccess pub format: WGPUTextureFormat pub viewDimension: WGPUTextureViewDimension }`
+- `pub struct WGPUSupportedFeatures { pub featureCount: USize pub features: Option[*WGPUFeatureName] }`
+- `pub struct WGPUSupportedInstanceFeatures { pub featureCount: USize pub features: Option[*WGPUInstanceFeatureName] }`
+- `pub struct WGPUSupportedWGSLLanguageFeatures { pub featureCount: USize pub features: Option[*WGPUWGSLLanguageFeatureName] }`
+- `pub struct WGPUSurfaceCapabilities { pub nextInChain: Option[*WGPUChainedStruct] pub usages: WGPUTextureUsage pub formatCount: USize pub formats: Option[*WGPUTextureFormat] pub presentModeCount: USize pub presentModes: Option[*WGPUPresentMode] pub alphaModeCount: USize pub alphaModes: Option[*WGPUCompositeAlphaMode] }`
+- `pub struct WGPUSurfaceColorManagement { pub chain: WGPUChainedStruct pub colorSpace: WGPUPredefinedColorSpace pub toneMappingMode: WGPUToneMappingMode }`
+- `pub struct WGPUSurfaceConfiguration { pub nextInChain: Option[*WGPUChainedStruct] pub device: WGPUDevice pub format: WGPUTextureFormat pub usage: WGPUTextureUsage pub width: U32 pub height: U32 pub viewFormatCount: USize pub viewFormats: Option[*WGPUTextureFormat] pub alphaMode: WGPUCompositeAlphaMode pub presentMode: WGPUPresentMode }`
+- `pub struct WGPUSurfaceSourceAndroidNativeWindow { pub chain: WGPUChainedStruct pub window: Option[*ffi.CVoid] }`
+- `pub struct WGPUSurfaceSourceMetalLayer { pub chain: WGPUChainedStruct pub layer: Option[*ffi.CVoid] }`
+- `pub struct WGPUSurfaceSourceWaylandSurface { pub chain: WGPUChainedStruct pub display: Option[*ffi.CVoid] pub surface: Option[*ffi.CVoid] }`
+- `pub struct WGPUSurfaceSourceWindowsHWND { pub chain: WGPUChainedStruct pub hinstance: Option[*ffi.CVoid] pub hwnd: Option[*ffi.CVoid] }`
+- `pub struct WGPUSurfaceSourceXCBWindow { pub chain: WGPUChainedStruct pub connection: Option[*ffi.CVoid] pub window: U32 }`
+- `pub struct WGPUSurfaceSourceXlibWindow { pub chain: WGPUChainedStruct pub display: Option[*ffi.CVoid] pub window: U64 }`
+- `pub struct WGPUSurfaceTexture { pub nextInChain: Option[*WGPUChainedStruct] pub texture: WGPUTexture pub status: WGPUSurfaceGetCurrentTextureStatus }`
+- `pub struct WGPUTexelCopyBufferLayout { pub offset: U64 pub bytesPerRow: U32 pub rowsPerImage: U32 }`
+- `pub struct WGPUTextureBindingLayout { pub nextInChain: Option[*WGPUChainedStruct] pub sampleType: WGPUTextureSampleType pub viewDimension: WGPUTextureViewDimension pub multisampled: WGPUBool }`
+- `pub struct WGPUTextureBindingViewDimension { pub chain: WGPUChainedStruct pub textureBindingViewDimension: WGPUTextureViewDimension }`
+- `pub struct WGPUTextureComponentSwizzle { pub r: WGPUComponentSwizzle pub g: WGPUComponentSwizzle pub b: WGPUComponentSwizzle pub a: WGPUComponentSwizzle }`
+- `pub struct WGPUVertexAttribute { pub nextInChain: Option[*WGPUChainedStruct] pub format: WGPUVertexFormat pub offset: U64 pub shaderLocation: U32 }`
+- `pub struct WGPUBindGroupEntry { pub nextInChain: Option[*WGPUChainedStruct] pub binding: U32 pub buffer: WGPUBuffer pub offset: U64 pub size: U64 pub sampler: WGPUSampler pub textureView: WGPUTextureView }`
+- `pub struct WGPUBindGroupLayoutEntry { pub nextInChain: Option[*WGPUChainedStruct] pub binding: U32 pub visibility: WGPUShaderStage pub bindingArraySize: U32 pub buffer: WGPUBufferBindingLayout pub sampler: WGPUSamplerBindingLayout pub texture: WGPUTextureBindingLayout pub storageTexture: WGPUStorageTextureBindingLayout }`
+- `pub struct WGPUBlendState { pub color: WGPUBlendComponent pub alpha: WGPUBlendComponent }`
+- `pub struct WGPUCompilationInfo { pub nextInChain: Option[*WGPUChainedStruct] pub messageCount: USize pub messages: Option[*WGPUCompilationMessage] }`
+- `pub struct WGPUComputePassDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub timestampWrites: Option[*WGPUPassTimestampWrites] }`
+- `pub struct WGPUComputeState { pub nextInChain: Option[*WGPUChainedStruct] pub module: WGPUShaderModule pub entryPoint: WGPUStringView pub constantCount: USize pub constants: Option[*WGPUConstantEntry] }`
+- `pub struct WGPUDepthStencilState { pub nextInChain: Option[*WGPUChainedStruct] pub format: WGPUTextureFormat pub depthWriteEnabled: WGPUOptionalBool pub depthCompare: WGPUCompareFunction pub stencilFront: WGPUStencilFaceState pub stencilBack: WGPUStencilFaceState pub stencilReadMask: U32 pub stencilWriteMask: U32 pub depthBias: I32 pub depthBiasSlopeScale: F32 pub depthBiasClamp: F32 }`
+- `pub struct WGPUFutureWaitInfo { pub future: WGPUFuture pub completed: WGPUBool }`
+- `pub struct WGPUInstanceDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub requiredFeatureCount: USize pub requiredFeatures: Option[*WGPUInstanceFeatureName] pub requiredLimits: Option[*WGPUInstanceLimits] }`
+- `pub struct WGPULimits { pub nextInChain: Option[*WGPUChainedStruct] pub maxTextureDimension1D: U32 pub maxTextureDimension2D: U32 pub maxTextureDimension3D: U32 pub maxTextureArrayLayers: U32 pub maxBindGroups: U32 pub maxBindGroupsPlusVertexBuffers: U32 pub maxBindingsPerBindGroup: U32 pub maxDynamicUniformBuffersPerPipelineLayout: U32 pub maxDynamicStorageBuffersPerPipelineLayout: U32 pub maxSampledTexturesPerShaderStage: U32 pub maxSamplersPerShaderStage: U32 pub maxStorageBuffersPerShaderStage: U32 pub maxStorageTexturesPerShaderStage: U32 pub maxUniformBuffersPerShaderStage: U32 pub maxUniformBufferBindingSize: U64 pub maxStorageBufferBindingSize: U64 pub minUniformBufferOffsetAlignment: U32 pub minStorageBufferOffsetAlignment: U32 pub maxVertexBuffers: U32 pub maxBufferSize: U64 pub maxVertexAttributes: U32 pub maxVertexBufferArrayStride: U32 pub maxInterStageShaderVariables: U32 pub maxColorAttachments: U32 pub maxColorAttachmentBytesPerSample: U32 pub maxComputeWorkgroupStorageSize: U32 pub maxComputeInvocationsPerWorkgroup: U32 pub maxComputeWorkgroupSizeX: U32 pub maxComputeWorkgroupSizeY: U32 pub maxComputeWorkgroupSizeZ: U32 pub maxComputeWorkgroupsPerDimension: U32 pub maxImmediateSize: U32 }`
+- `pub struct WGPURenderPassColorAttachment { pub nextInChain: Option[*WGPUChainedStruct] pub view: WGPUTextureView pub depthSlice: U32 pub resolveTarget: WGPUTextureView pub loadOp: WGPULoadOp pub storeOp: WGPUStoreOp pub clearValue: WGPUColor }`
+- `pub struct WGPURequestAdapterOptions { pub nextInChain: Option[*WGPUChainedStruct] pub featureLevel: WGPUFeatureLevel pub powerPreference: WGPUPowerPreference pub forceFallbackAdapter: WGPUBool pub backendType: WGPUBackendType pub compatibleSurface: WGPUSurface }`
+- `pub struct WGPUShaderModuleDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView }`
+- `pub struct WGPUSurfaceDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView }`
+- `pub struct WGPUTexelCopyBufferInfo { pub layout: WGPUTexelCopyBufferLayout pub buffer: WGPUBuffer }`
+- `pub struct WGPUTexelCopyTextureInfo { pub texture: WGPUTexture pub mipLevel: U32 pub origin: WGPUOrigin3D pub aspect: WGPUTextureAspect }`
+- `pub struct WGPUTextureComponentSwizzleDescriptor { pub chain: WGPUChainedStruct pub swizzle: WGPUTextureComponentSwizzle }`
+- `pub struct WGPUTextureDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub usage: WGPUTextureUsage pub dimension: WGPUTextureDimension pub size: WGPUExtent3D pub format: WGPUTextureFormat pub mipLevelCount: U32 pub sampleCount: U32 pub viewFormatCount: USize pub viewFormats: Option[*WGPUTextureFormat] }`
+- `pub struct WGPUVertexBufferLayout { pub nextInChain: Option[*WGPUChainedStruct] pub stepMode: WGPUVertexStepMode pub arrayStride: U64 pub attributeCount: USize pub attributes: Option[*WGPUVertexAttribute] }`
+- `pub struct WGPUBindGroupDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub layout: WGPUBindGroupLayout pub entryCount: USize pub entries: Option[*WGPUBindGroupEntry] }`
+- `pub struct WGPUBindGroupLayoutDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub entryCount: USize pub entries: Option[*WGPUBindGroupLayoutEntry] }`
+- `pub struct WGPUColorTargetState { pub nextInChain: Option[*WGPUChainedStruct] pub format: WGPUTextureFormat pub blend: Option[*WGPUBlendState] pub writeMask: WGPUColorWriteMask }`
+- `pub struct WGPUComputePipelineDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub layout: WGPUPipelineLayout pub compute: WGPUComputeState }`
+- `pub struct WGPUDeviceDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub requiredFeatureCount: USize pub requiredFeatures: Option[*WGPUFeatureName] pub requiredLimits: Option[*WGPULimits] pub defaultQueue: WGPUQueueDescriptor pub deviceLostCallbackInfo: WGPUDeviceLostCallbackInfo pub uncapturedErrorCallbackInfo: WGPUUncapturedErrorCallbackInfo }`
+- `pub struct WGPURenderPassDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub colorAttachmentCount: USize pub colorAttachments: Option[*WGPURenderPassColorAttachment] pub depthStencilAttachment: Option[*WGPURenderPassDepthStencilAttachment] pub occlusionQuerySet: WGPUQuerySet pub timestampWrites: Option[*WGPUPassTimestampWrites] }`
+- `pub struct WGPUTextureViewDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub format: WGPUTextureFormat pub dimension: WGPUTextureViewDimension pub baseMipLevel: U32 pub mipLevelCount: U32 pub baseArrayLayer: U32 pub arrayLayerCount: U32 pub aspect: WGPUTextureAspect pub usage: WGPUTextureUsage }`
+- `pub struct WGPUVertexState { pub nextInChain: Option[*WGPUChainedStruct] pub module: WGPUShaderModule pub entryPoint: WGPUStringView pub constantCount: USize pub constants: Option[*WGPUConstantEntry] pub bufferCount: USize pub buffers: Option[*WGPUVertexBufferLayout] }`
+- `pub struct WGPUFragmentState { pub nextInChain: Option[*WGPUChainedStruct] pub module: WGPUShaderModule pub entryPoint: WGPUStringView pub constantCount: USize pub constants: Option[*WGPUConstantEntry] pub targetCount: USize pub targets: Option[*WGPUColorTargetState] }`
+- `pub struct WGPURenderPipelineDescriptor { pub nextInChain: Option[*WGPUChainedStruct] pub label: WGPUStringView pub layout: WGPUPipelineLayout pub vertex: WGPUVertexState pub primitive: WGPUPrimitiveState pub depthStencil: Option[*WGPUDepthStencilState] pub multisample: WGPUMultisampleState pub fragment: Option[*WGPUFragmentState] }`
+- `pub struct WGPUBufferMapCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPUBufferMapCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUCompilationInfoCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPUCompilationInfoCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUCreateComputePipelineAsyncCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPUCreateComputePipelineAsyncCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUCreateRenderPipelineAsyncCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPUCreateRenderPipelineAsyncCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUDeviceLostCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPUDeviceLostCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUPopErrorScopeCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPUPopErrorScopeCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUQueueWorkDoneCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPUQueueWorkDoneCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPURequestAdapterCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPURequestAdapterCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPURequestDeviceCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub mode: WGPUCallbackMode pub callback: WGPURequestDeviceCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUUncapturedErrorCallbackInfo { pub nextInChain: Option[*WGPUChainedStruct] pub callback: WGPUUncapturedErrorCallback pub userdata1: Option[*ffi.CVoid] pub userdata2: Option[*ffi.CVoid] }`
+- `pub struct WGPUChainedStruct { pub next: Option[*WGPUChainedStruct] pub sType: WGPUSType }`
+- `pub alias WGPUFlags = U64`
+- `pub alias WGPUBool = U32`
+- `pub alias WGPUAdapter = Option[*WGPUAdapterImpl]`
+- `pub alias WGPUBindGroup = Option[*WGPUBindGroupImpl]`
+- `pub alias WGPUBindGroupLayout = Option[*WGPUBindGroupLayoutImpl]`
+- `pub alias WGPUBuffer = Option[*WGPUBufferImpl]`
+- `pub alias WGPUCommandBuffer = Option[*WGPUCommandBufferImpl]`
+- `pub alias WGPUCommandEncoder = Option[*WGPUCommandEncoderImpl]`
+- `pub alias WGPUComputePassEncoder = Option[*WGPUComputePassEncoderImpl]`
+- `pub alias WGPUComputePipeline = Option[*WGPUComputePipelineImpl]`
+- `pub alias WGPUDevice = Option[*WGPUDeviceImpl]`
+- `pub alias WGPUExternalTexture = Option[*WGPUExternalTextureImpl]`
+- `pub alias WGPUInstance = Option[*WGPUInstanceImpl]`
+- `pub alias WGPUPipelineLayout = Option[*WGPUPipelineLayoutImpl]`
+- `pub alias WGPUQuerySet = Option[*WGPUQuerySetImpl]`
+- `pub alias WGPUQueue = Option[*WGPUQueueImpl]`
+- `pub alias WGPURenderBundle = Option[*WGPURenderBundleImpl]`
+- `pub alias WGPURenderBundleEncoder = Option[*WGPURenderBundleEncoderImpl]`
+- `pub alias WGPURenderPassEncoder = Option[*WGPURenderPassEncoderImpl]`
+- `pub alias WGPURenderPipeline = Option[*WGPURenderPipelineImpl]`
+- `pub alias WGPUSampler = Option[*WGPUSamplerImpl]`
+- `pub alias WGPUShaderModule = Option[*WGPUShaderModuleImpl]`
+- `pub alias WGPUSurface = Option[*WGPUSurfaceImpl]`
+- `pub alias WGPUTexture = Option[*WGPUTextureImpl]`
+- `pub alias WGPUTextureView = Option[*WGPUTextureViewImpl]`
+- `pub alias WGPUBufferUsage = WGPUFlags`
+- `pub alias WGPUColorWriteMask = WGPUFlags`
+- `pub alias WGPUMapMode = WGPUFlags`
+- `pub alias WGPUShaderStage = WGPUFlags`
+- `pub alias WGPUTextureUsage = WGPUFlags`
+- `pub alias WGPUProc = Option[ffi.CFunc[Func()->Unit]]`
+- `pub alias WGPUBufferMapCallback = Option[ffi.CFunc[Func(WGPUMapAsyncStatus,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUCompilationInfoCallback = Option[ffi.CFunc[Func(WGPUCompilationInfoRequestStatus,Option[*WGPUCompilationInfo],Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUCreateComputePipelineAsyncCallback = Option[ffi.CFunc[Func(WGPUCreatePipelineAsyncStatus,WGPUComputePipeline,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUCreateRenderPipelineAsyncCallback = Option[ffi.CFunc[Func(WGPUCreatePipelineAsyncStatus,WGPURenderPipeline,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUDeviceLostCallback = Option[ffi.CFunc[Func(Option[*WGPUDevice],WGPUDeviceLostReason,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUPopErrorScopeCallback = Option[ffi.CFunc[Func(WGPUPopErrorScopeStatus,WGPUErrorType,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUQueueWorkDoneCallback = Option[ffi.CFunc[Func(WGPUQueueWorkDoneStatus,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPURequestAdapterCallback = Option[ffi.CFunc[Func(WGPURequestAdapterStatus,WGPUAdapter,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPURequestDeviceCallback = Option[ffi.CFunc[Func(WGPURequestDeviceStatus,WGPUDevice,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUUncapturedErrorCallback = Option[ffi.CFunc[Func(Option[*WGPUDevice],WGPUErrorType,WGPUStringView,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit]]`
+- `pub alias WGPUProcCreateInstance = Option[ffi.CFunc[Func(Option[*WGPUInstanceDescriptor])->WGPUInstance]]`
+- `pub alias WGPUProcGetInstanceFeatures = Option[ffi.CFunc[Func(Option[*WGPUSupportedInstanceFeatures])->Unit]]`
+- `pub alias WGPUProcGetInstanceLimits = Option[ffi.CFunc[Func(Option[*WGPUInstanceLimits])->WGPUStatus]]`
+- `pub alias WGPUProcHasInstanceFeature = Option[ffi.CFunc[Func(WGPUInstanceFeatureName)->WGPUBool]]`
+- `pub alias WGPUProcGetProcAddress = Option[ffi.CFunc[Func(WGPUStringView)->WGPUProc]]`
+- `pub alias WGPUProcAdapterGetFeatures = Option[ffi.CFunc[Func(WGPUAdapter,Option[*WGPUSupportedFeatures])->Unit]]`
+- `pub alias WGPUProcAdapterGetInfo = Option[ffi.CFunc[Func(WGPUAdapter,Option[*WGPUAdapterInfo])->WGPUStatus]]`
+- `pub alias WGPUProcAdapterGetLimits = Option[ffi.CFunc[Func(WGPUAdapter,Option[*WGPULimits])->WGPUStatus]]`
+- `pub alias WGPUProcAdapterHasFeature = Option[ffi.CFunc[Func(WGPUAdapter,WGPUFeatureName)->WGPUBool]]`
+- `pub alias WGPUProcAdapterRequestDevice = Option[ffi.CFunc[Func(WGPUAdapter,Option[*WGPUDeviceDescriptor],WGPURequestDeviceCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcAdapterAddRef = Option[ffi.CFunc[Func(WGPUAdapter)->Unit]]`
+- `pub alias WGPUProcAdapterRelease = Option[ffi.CFunc[Func(WGPUAdapter)->Unit]]`
+- `pub alias WGPUProcAdapterInfoFreeMembers = Option[ffi.CFunc[Func(WGPUAdapterInfo)->Unit]]`
+- `pub alias WGPUProcBindGroupSetLabel = Option[ffi.CFunc[Func(WGPUBindGroup,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcBindGroupAddRef = Option[ffi.CFunc[Func(WGPUBindGroup)->Unit]]`
+- `pub alias WGPUProcBindGroupRelease = Option[ffi.CFunc[Func(WGPUBindGroup)->Unit]]`
+- `pub alias WGPUProcBindGroupLayoutSetLabel = Option[ffi.CFunc[Func(WGPUBindGroupLayout,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcBindGroupLayoutAddRef = Option[ffi.CFunc[Func(WGPUBindGroupLayout)->Unit]]`
+- `pub alias WGPUProcBindGroupLayoutRelease = Option[ffi.CFunc[Func(WGPUBindGroupLayout)->Unit]]`
+- `pub alias WGPUProcBufferDestroy = Option[ffi.CFunc[Func(WGPUBuffer)->Unit]]`
+- `pub alias WGPUProcBufferGetConstMappedRange = Option[ffi.CFunc[Func(WGPUBuffer,USize,USize)->Option[*ffi.CVoid]]]`
+- `pub alias WGPUProcBufferGetMappedRange = Option[ffi.CFunc[Func(WGPUBuffer,USize,USize)->Option[*ffi.CVoid]]]`
+- `pub alias WGPUProcBufferGetMapState = Option[ffi.CFunc[Func(WGPUBuffer)->WGPUBufferMapState]]`
+- `pub alias WGPUProcBufferGetSize = Option[ffi.CFunc[Func(WGPUBuffer)->U64]]`
+- `pub alias WGPUProcBufferGetUsage = Option[ffi.CFunc[Func(WGPUBuffer)->WGPUBufferUsage]]`
+- `pub alias WGPUProcBufferMapAsync = Option[ffi.CFunc[Func(WGPUBuffer,WGPUMapMode,USize,USize,WGPUBufferMapCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcBufferReadMappedRange = Option[ffi.CFunc[Func(WGPUBuffer,USize,Option[*ffi.CVoid],USize)->WGPUStatus]]`
+- `pub alias WGPUProcBufferSetLabel = Option[ffi.CFunc[Func(WGPUBuffer,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcBufferUnmap = Option[ffi.CFunc[Func(WGPUBuffer)->Unit]]`
+- `pub alias WGPUProcBufferWriteMappedRange = Option[ffi.CFunc[Func(WGPUBuffer,USize,Option[*ffi.CVoid],USize)->WGPUStatus]]`
+- `pub alias WGPUProcBufferAddRef = Option[ffi.CFunc[Func(WGPUBuffer)->Unit]]`
+- `pub alias WGPUProcBufferRelease = Option[ffi.CFunc[Func(WGPUBuffer)->Unit]]`
+- `pub alias WGPUProcCommandBufferSetLabel = Option[ffi.CFunc[Func(WGPUCommandBuffer,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcCommandBufferAddRef = Option[ffi.CFunc[Func(WGPUCommandBuffer)->Unit]]`
+- `pub alias WGPUProcCommandBufferRelease = Option[ffi.CFunc[Func(WGPUCommandBuffer)->Unit]]`
+- `pub alias WGPUProcCommandEncoderBeginComputePass = Option[ffi.CFunc[Func(WGPUCommandEncoder,Option[*WGPUComputePassDescriptor])->WGPUComputePassEncoder]]`
+- `pub alias WGPUProcCommandEncoderBeginRenderPass = Option[ffi.CFunc[Func(WGPUCommandEncoder,Option[*WGPURenderPassDescriptor])->WGPURenderPassEncoder]]`
+- `pub alias WGPUProcCommandEncoderClearBuffer = Option[ffi.CFunc[Func(WGPUCommandEncoder,WGPUBuffer,U64,U64)->Unit]]`
+- `pub alias WGPUProcCommandEncoderCopyBufferToBuffer = Option[ffi.CFunc[Func(WGPUCommandEncoder,WGPUBuffer,U64,WGPUBuffer,U64,U64)->Unit]]`
+- `pub alias WGPUProcCommandEncoderCopyBufferToTexture = Option[ffi.CFunc[Func(WGPUCommandEncoder,Option[*WGPUTexelCopyBufferInfo],Option[*WGPUTexelCopyTextureInfo],Option[*WGPUExtent3D])->Unit]]`
+- `pub alias WGPUProcCommandEncoderCopyTextureToBuffer = Option[ffi.CFunc[Func(WGPUCommandEncoder,Option[*WGPUTexelCopyTextureInfo],Option[*WGPUTexelCopyBufferInfo],Option[*WGPUExtent3D])->Unit]]`
+- `pub alias WGPUProcCommandEncoderCopyTextureToTexture = Option[ffi.CFunc[Func(WGPUCommandEncoder,Option[*WGPUTexelCopyTextureInfo],Option[*WGPUTexelCopyTextureInfo],Option[*WGPUExtent3D])->Unit]]`
+- `pub alias WGPUProcCommandEncoderFinish = Option[ffi.CFunc[Func(WGPUCommandEncoder,Option[*WGPUCommandBufferDescriptor])->WGPUCommandBuffer]]`
+- `pub alias WGPUProcCommandEncoderInsertDebugMarker = Option[ffi.CFunc[Func(WGPUCommandEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcCommandEncoderPopDebugGroup = Option[ffi.CFunc[Func(WGPUCommandEncoder)->Unit]]`
+- `pub alias WGPUProcCommandEncoderPushDebugGroup = Option[ffi.CFunc[Func(WGPUCommandEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcCommandEncoderResolveQuerySet = Option[ffi.CFunc[Func(WGPUCommandEncoder,WGPUQuerySet,U32,U32,WGPUBuffer,U64)->Unit]]`
+- `pub alias WGPUProcCommandEncoderSetLabel = Option[ffi.CFunc[Func(WGPUCommandEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcCommandEncoderWriteTimestamp = Option[ffi.CFunc[Func(WGPUCommandEncoder,WGPUQuerySet,U32)->Unit]]`
+- `pub alias WGPUProcCommandEncoderAddRef = Option[ffi.CFunc[Func(WGPUCommandEncoder)->Unit]]`
+- `pub alias WGPUProcCommandEncoderRelease = Option[ffi.CFunc[Func(WGPUCommandEncoder)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderDispatchWorkgroups = Option[ffi.CFunc[Func(WGPUComputePassEncoder,U32,U32,U32)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderDispatchWorkgroupsIndirect = Option[ffi.CFunc[Func(WGPUComputePassEncoder,WGPUBuffer,U64)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderEnd = Option[ffi.CFunc[Func(WGPUComputePassEncoder)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderInsertDebugMarker = Option[ffi.CFunc[Func(WGPUComputePassEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderPopDebugGroup = Option[ffi.CFunc[Func(WGPUComputePassEncoder)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderPushDebugGroup = Option[ffi.CFunc[Func(WGPUComputePassEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderSetBindGroup = Option[ffi.CFunc[Func(WGPUComputePassEncoder,U32,WGPUBindGroup,USize,Option[*U32])->Unit]]`
+- `pub alias WGPUProcComputePassEncoderSetImmediates = Option[ffi.CFunc[Func(WGPUComputePassEncoder,U32,Option[*ffi.CVoid],USize)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderSetLabel = Option[ffi.CFunc[Func(WGPUComputePassEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderSetPipeline = Option[ffi.CFunc[Func(WGPUComputePassEncoder,WGPUComputePipeline)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderAddRef = Option[ffi.CFunc[Func(WGPUComputePassEncoder)->Unit]]`
+- `pub alias WGPUProcComputePassEncoderRelease = Option[ffi.CFunc[Func(WGPUComputePassEncoder)->Unit]]`
+- `pub alias WGPUProcComputePipelineGetBindGroupLayout = Option[ffi.CFunc[Func(WGPUComputePipeline,U32)->WGPUBindGroupLayout]]`
+- `pub alias WGPUProcComputePipelineSetLabel = Option[ffi.CFunc[Func(WGPUComputePipeline,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcComputePipelineAddRef = Option[ffi.CFunc[Func(WGPUComputePipeline)->Unit]]`
+- `pub alias WGPUProcComputePipelineRelease = Option[ffi.CFunc[Func(WGPUComputePipeline)->Unit]]`
+- `pub alias WGPUProcDeviceCreateBindGroup = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUBindGroupDescriptor])->WGPUBindGroup]]`
+- `pub alias WGPUProcDeviceCreateBindGroupLayout = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUBindGroupLayoutDescriptor])->WGPUBindGroupLayout]]`
+- `pub alias WGPUProcDeviceCreateBuffer = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUBufferDescriptor])->WGPUBuffer]]`
+- `pub alias WGPUProcDeviceCreateCommandEncoder = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUCommandEncoderDescriptor])->WGPUCommandEncoder]]`
+- `pub alias WGPUProcDeviceCreateComputePipeline = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUComputePipelineDescriptor])->WGPUComputePipeline]]`
+- `pub alias WGPUProcDeviceCreateComputePipelineAsync = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUComputePipelineDescriptor],WGPUCreateComputePipelineAsyncCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcDeviceCreatePipelineLayout = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUPipelineLayoutDescriptor])->WGPUPipelineLayout]]`
+- `pub alias WGPUProcDeviceCreateQuerySet = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUQuerySetDescriptor])->WGPUQuerySet]]`
+- `pub alias WGPUProcDeviceCreateRenderBundleEncoder = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPURenderBundleEncoderDescriptor])->WGPURenderBundleEncoder]]`
+- `pub alias WGPUProcDeviceCreateRenderPipeline = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPURenderPipelineDescriptor])->WGPURenderPipeline]]`
+- `pub alias WGPUProcDeviceCreateRenderPipelineAsync = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPURenderPipelineDescriptor],WGPUCreateRenderPipelineAsyncCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcDeviceCreateSampler = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUSamplerDescriptor])->WGPUSampler]]`
+- `pub alias WGPUProcDeviceCreateShaderModule = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUShaderModuleDescriptor])->WGPUShaderModule]]`
+- `pub alias WGPUProcDeviceCreateTexture = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUTextureDescriptor])->WGPUTexture]]`
+- `pub alias WGPUProcDeviceDestroy = Option[ffi.CFunc[Func(WGPUDevice)->Unit]]`
+- `pub alias WGPUProcDeviceGetAdapterInfo = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUAdapterInfo])->WGPUStatus]]`
+- `pub alias WGPUProcDeviceGetFeatures = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPUSupportedFeatures])->Unit]]`
+- `pub alias WGPUProcDeviceGetLimits = Option[ffi.CFunc[Func(WGPUDevice,Option[*WGPULimits])->WGPUStatus]]`
+- `pub alias WGPUProcDeviceGetLostFuture = Option[ffi.CFunc[Func(WGPUDevice)->WGPUFuture]]`
+- `pub alias WGPUProcDeviceGetQueue = Option[ffi.CFunc[Func(WGPUDevice)->WGPUQueue]]`
+- `pub alias WGPUProcDeviceHasFeature = Option[ffi.CFunc[Func(WGPUDevice,WGPUFeatureName)->WGPUBool]]`
+- `pub alias WGPUProcDevicePopErrorScope = Option[ffi.CFunc[Func(WGPUDevice,WGPUPopErrorScopeCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcDevicePushErrorScope = Option[ffi.CFunc[Func(WGPUDevice,WGPUErrorFilter)->Unit]]`
+- `pub alias WGPUProcDeviceSetLabel = Option[ffi.CFunc[Func(WGPUDevice,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcDeviceAddRef = Option[ffi.CFunc[Func(WGPUDevice)->Unit]]`
+- `pub alias WGPUProcDeviceRelease = Option[ffi.CFunc[Func(WGPUDevice)->Unit]]`
+- `pub alias WGPUProcExternalTextureSetLabel = Option[ffi.CFunc[Func(WGPUExternalTexture,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcExternalTextureAddRef = Option[ffi.CFunc[Func(WGPUExternalTexture)->Unit]]`
+- `pub alias WGPUProcExternalTextureRelease = Option[ffi.CFunc[Func(WGPUExternalTexture)->Unit]]`
+- `pub alias WGPUProcInstanceCreateSurface = Option[ffi.CFunc[Func(WGPUInstance,Option[*WGPUSurfaceDescriptor])->WGPUSurface]]`
+- `pub alias WGPUProcInstanceGetWGSLLanguageFeatures = Option[ffi.CFunc[Func(WGPUInstance,Option[*WGPUSupportedWGSLLanguageFeatures])->Unit]]`
+- `pub alias WGPUProcInstanceHasWGSLLanguageFeature = Option[ffi.CFunc[Func(WGPUInstance,WGPUWGSLLanguageFeatureName)->WGPUBool]]`
+- `pub alias WGPUProcInstanceProcessEvents = Option[ffi.CFunc[Func(WGPUInstance)->Unit]]`
+- `pub alias WGPUProcInstanceRequestAdapter = Option[ffi.CFunc[Func(WGPUInstance,Option[*WGPURequestAdapterOptions],WGPURequestAdapterCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcInstanceWaitAny = Option[ffi.CFunc[Func(WGPUInstance,USize,Option[*WGPUFutureWaitInfo],U64)->WGPUWaitStatus]]`
+- `pub alias WGPUProcInstanceAddRef = Option[ffi.CFunc[Func(WGPUInstance)->Unit]]`
+- `pub alias WGPUProcInstanceRelease = Option[ffi.CFunc[Func(WGPUInstance)->Unit]]`
+- `pub alias WGPUProcPipelineLayoutSetLabel = Option[ffi.CFunc[Func(WGPUPipelineLayout,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcPipelineLayoutAddRef = Option[ffi.CFunc[Func(WGPUPipelineLayout)->Unit]]`
+- `pub alias WGPUProcPipelineLayoutRelease = Option[ffi.CFunc[Func(WGPUPipelineLayout)->Unit]]`
+- `pub alias WGPUProcQuerySetDestroy = Option[ffi.CFunc[Func(WGPUQuerySet)->Unit]]`
+- `pub alias WGPUProcQuerySetGetCount = Option[ffi.CFunc[Func(WGPUQuerySet)->U32]]`
+- `pub alias WGPUProcQuerySetGetType = Option[ffi.CFunc[Func(WGPUQuerySet)->WGPUQueryType]]`
+- `pub alias WGPUProcQuerySetSetLabel = Option[ffi.CFunc[Func(WGPUQuerySet,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcQuerySetAddRef = Option[ffi.CFunc[Func(WGPUQuerySet)->Unit]]`
+- `pub alias WGPUProcQuerySetRelease = Option[ffi.CFunc[Func(WGPUQuerySet)->Unit]]`
+- `pub alias WGPUProcQueueOnSubmittedWorkDone = Option[ffi.CFunc[Func(WGPUQueue,WGPUQueueWorkDoneCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcQueueSetLabel = Option[ffi.CFunc[Func(WGPUQueue,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcQueueSubmit = Option[ffi.CFunc[Func(WGPUQueue,USize,Option[*WGPUCommandBuffer])->Unit]]`
+- `pub alias WGPUProcQueueWriteBuffer = Option[ffi.CFunc[Func(WGPUQueue,WGPUBuffer,U64,Option[*ffi.CVoid],USize)->Unit]]`
+- `pub alias WGPUProcQueueWriteTexture = Option[ffi.CFunc[Func(WGPUQueue,Option[*WGPUTexelCopyTextureInfo],Option[*ffi.CVoid],USize,Option[*WGPUTexelCopyBufferLayout],Option[*WGPUExtent3D])->Unit]]`
+- `pub alias WGPUProcQueueAddRef = Option[ffi.CFunc[Func(WGPUQueue)->Unit]]`
+- `pub alias WGPUProcQueueRelease = Option[ffi.CFunc[Func(WGPUQueue)->Unit]]`
+- `pub alias WGPUProcRenderBundleSetLabel = Option[ffi.CFunc[Func(WGPURenderBundle,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderBundleAddRef = Option[ffi.CFunc[Func(WGPURenderBundle)->Unit]]`
+- `pub alias WGPUProcRenderBundleRelease = Option[ffi.CFunc[Func(WGPURenderBundle)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderDraw = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,U32,U32,U32,U32)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderDrawIndexed = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,U32,U32,U32,I32,U32)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderDrawIndexedIndirect = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,WGPUBuffer,U64)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderDrawIndirect = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,WGPUBuffer,U64)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderFinish = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,Option[*WGPURenderBundleDescriptor])->WGPURenderBundle]]`
+- `pub alias WGPUProcRenderBundleEncoderInsertDebugMarker = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderPopDebugGroup = Option[ffi.CFunc[Func(WGPURenderBundleEncoder)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderPushDebugGroup = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderSetBindGroup = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,U32,WGPUBindGroup,USize,Option[*U32])->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderSetImmediates = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,U32,Option[*ffi.CVoid],USize)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderSetIndexBuffer = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,WGPUBuffer,WGPUIndexFormat,U64,U64)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderSetLabel = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderSetPipeline = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,WGPURenderPipeline)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderSetVertexBuffer = Option[ffi.CFunc[Func(WGPURenderBundleEncoder,U32,WGPUBuffer,U64,U64)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderAddRef = Option[ffi.CFunc[Func(WGPURenderBundleEncoder)->Unit]]`
+- `pub alias WGPUProcRenderBundleEncoderRelease = Option[ffi.CFunc[Func(WGPURenderBundleEncoder)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderBeginOcclusionQuery = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderDraw = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32,U32,U32,U32)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderDrawIndexed = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32,U32,U32,I32,U32)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderDrawIndexedIndirect = Option[ffi.CFunc[Func(WGPURenderPassEncoder,WGPUBuffer,U64)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderDrawIndirect = Option[ffi.CFunc[Func(WGPURenderPassEncoder,WGPUBuffer,U64)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderEnd = Option[ffi.CFunc[Func(WGPURenderPassEncoder)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderEndOcclusionQuery = Option[ffi.CFunc[Func(WGPURenderPassEncoder)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderExecuteBundles = Option[ffi.CFunc[Func(WGPURenderPassEncoder,USize,Option[*WGPURenderBundle])->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderInsertDebugMarker = Option[ffi.CFunc[Func(WGPURenderPassEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderPopDebugGroup = Option[ffi.CFunc[Func(WGPURenderPassEncoder)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderPushDebugGroup = Option[ffi.CFunc[Func(WGPURenderPassEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetBindGroup = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32,WGPUBindGroup,USize,Option[*U32])->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetBlendConstant = Option[ffi.CFunc[Func(WGPURenderPassEncoder,Option[*WGPUColor])->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetImmediates = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32,Option[*ffi.CVoid],USize)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetIndexBuffer = Option[ffi.CFunc[Func(WGPURenderPassEncoder,WGPUBuffer,WGPUIndexFormat,U64,U64)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetLabel = Option[ffi.CFunc[Func(WGPURenderPassEncoder,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetPipeline = Option[ffi.CFunc[Func(WGPURenderPassEncoder,WGPURenderPipeline)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetScissorRect = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32,U32,U32,U32)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetStencilReference = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetVertexBuffer = Option[ffi.CFunc[Func(WGPURenderPassEncoder,U32,WGPUBuffer,U64,U64)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderSetViewport = Option[ffi.CFunc[Func(WGPURenderPassEncoder,F32,F32,F32,F32,F32,F32)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderAddRef = Option[ffi.CFunc[Func(WGPURenderPassEncoder)->Unit]]`
+- `pub alias WGPUProcRenderPassEncoderRelease = Option[ffi.CFunc[Func(WGPURenderPassEncoder)->Unit]]`
+- `pub alias WGPUProcRenderPipelineGetBindGroupLayout = Option[ffi.CFunc[Func(WGPURenderPipeline,U32)->WGPUBindGroupLayout]]`
+- `pub alias WGPUProcRenderPipelineSetLabel = Option[ffi.CFunc[Func(WGPURenderPipeline,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcRenderPipelineAddRef = Option[ffi.CFunc[Func(WGPURenderPipeline)->Unit]]`
+- `pub alias WGPUProcRenderPipelineRelease = Option[ffi.CFunc[Func(WGPURenderPipeline)->Unit]]`
+- `pub alias WGPUProcSamplerSetLabel = Option[ffi.CFunc[Func(WGPUSampler,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcSamplerAddRef = Option[ffi.CFunc[Func(WGPUSampler)->Unit]]`
+- `pub alias WGPUProcSamplerRelease = Option[ffi.CFunc[Func(WGPUSampler)->Unit]]`
+- `pub alias WGPUProcShaderModuleGetCompilationInfo = Option[ffi.CFunc[Func(WGPUShaderModule,WGPUCompilationInfoCallbackInfo)->WGPUFuture]]`
+- `pub alias WGPUProcShaderModuleSetLabel = Option[ffi.CFunc[Func(WGPUShaderModule,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcShaderModuleAddRef = Option[ffi.CFunc[Func(WGPUShaderModule)->Unit]]`
+- `pub alias WGPUProcShaderModuleRelease = Option[ffi.CFunc[Func(WGPUShaderModule)->Unit]]`
+- `pub alias WGPUProcSupportedFeaturesFreeMembers = Option[ffi.CFunc[Func(WGPUSupportedFeatures)->Unit]]`
+- `pub alias WGPUProcSupportedInstanceFeaturesFreeMembers = Option[ffi.CFunc[Func(WGPUSupportedInstanceFeatures)->Unit]]`
+- `pub alias WGPUProcSupportedWGSLLanguageFeaturesFreeMembers = Option[ffi.CFunc[Func(WGPUSupportedWGSLLanguageFeatures)->Unit]]`
+- `pub alias WGPUProcSurfaceConfigure = Option[ffi.CFunc[Func(WGPUSurface,Option[*WGPUSurfaceConfiguration])->Unit]]`
+- `pub alias WGPUProcSurfaceGetCapabilities = Option[ffi.CFunc[Func(WGPUSurface,WGPUAdapter,Option[*WGPUSurfaceCapabilities])->WGPUStatus]]`
+- `pub alias WGPUProcSurfaceGetCurrentTexture = Option[ffi.CFunc[Func(WGPUSurface,Option[*WGPUSurfaceTexture])->Unit]]`
+- `pub alias WGPUProcSurfacePresent = Option[ffi.CFunc[Func(WGPUSurface)->WGPUStatus]]`
+- `pub alias WGPUProcSurfaceSetLabel = Option[ffi.CFunc[Func(WGPUSurface,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcSurfaceUnconfigure = Option[ffi.CFunc[Func(WGPUSurface)->Unit]]`
+- `pub alias WGPUProcSurfaceAddRef = Option[ffi.CFunc[Func(WGPUSurface)->Unit]]`
+- `pub alias WGPUProcSurfaceRelease = Option[ffi.CFunc[Func(WGPUSurface)->Unit]]`
+- `pub alias WGPUProcSurfaceCapabilitiesFreeMembers = Option[ffi.CFunc[Func(WGPUSurfaceCapabilities)->Unit]]`
+- `pub alias WGPUProcTextureCreateView = Option[ffi.CFunc[Func(WGPUTexture,Option[*WGPUTextureViewDescriptor])->WGPUTextureView]]`
+- `pub alias WGPUProcTextureDestroy = Option[ffi.CFunc[Func(WGPUTexture)->Unit]]`
+- `pub alias WGPUProcTextureGetDepthOrArrayLayers = Option[ffi.CFunc[Func(WGPUTexture)->U32]]`
+- `pub alias WGPUProcTextureGetDimension = Option[ffi.CFunc[Func(WGPUTexture)->WGPUTextureDimension]]`
+- `pub alias WGPUProcTextureGetFormat = Option[ffi.CFunc[Func(WGPUTexture)->WGPUTextureFormat]]`
+- `pub alias WGPUProcTextureGetHeight = Option[ffi.CFunc[Func(WGPUTexture)->U32]]`
+- `pub alias WGPUProcTextureGetMipLevelCount = Option[ffi.CFunc[Func(WGPUTexture)->U32]]`
+- `pub alias WGPUProcTextureGetSampleCount = Option[ffi.CFunc[Func(WGPUTexture)->U32]]`
+- `pub alias WGPUProcTextureGetTextureBindingViewDimension = Option[ffi.CFunc[Func(WGPUTexture)->WGPUTextureViewDimension]]`
+- `pub alias WGPUProcTextureGetUsage = Option[ffi.CFunc[Func(WGPUTexture)->WGPUTextureUsage]]`
+- `pub alias WGPUProcTextureGetWidth = Option[ffi.CFunc[Func(WGPUTexture)->U32]]`
+- `pub alias WGPUProcTextureSetLabel = Option[ffi.CFunc[Func(WGPUTexture,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcTextureAddRef = Option[ffi.CFunc[Func(WGPUTexture)->Unit]]`
+- `pub alias WGPUProcTextureRelease = Option[ffi.CFunc[Func(WGPUTexture)->Unit]]`
+- `pub alias WGPUProcTextureViewSetLabel = Option[ffi.CFunc[Func(WGPUTextureView,WGPUStringView)->Unit]]`
+- `pub alias WGPUProcTextureViewAddRef = Option[ffi.CFunc[Func(WGPUTextureView)->Unit]]`
+- `pub alias WGPUProcTextureViewRelease = Option[ffi.CFunc[Func(WGPUTextureView)->Unit]]`
+- `pub struct Api { /* private fields */ }` — Dynamically loaded C API function pointer table.
+- `pub fun RequireSym(handle: dynload.DynHandle, name: String) -> Result[*ffi.CVoid,dynload.DynError]`
+- `pub fun LoadApi(overridePath: String) -> Result[^Api,LoadError]` — Loads the shared library (using cached default when `overridePath` is empty).
+- `pub fun LoadLibraryFrom(path: String) -> Result[Unit,LoadError]` — Explicitly loads the shared library from `path` and sets it as the default backend.
+- `pub fun IsAvailable() -> Bool` — Returns `true` if a usable shared library can be loaded on this machine.
+- `pub fun LoadedLibraryPath() -> String` — Returns the loaded library path, or `""` if not loaded yet.
+- `pub fun Api.Handle(self) -> *ffi.CVoid`
+- `pub fun Api.LibraryPath(self) -> String`
+- `pub fun Api.wgpuCreateInstance(self, descriptor: Option[*WGPUInstanceDescriptor]) -> WGPUInstance`
+- `pub fun Api.wgpuGetInstanceFeatures(self, features: Option[*WGPUSupportedInstanceFeatures])`
+- `pub fun Api.wgpuGetInstanceLimits(self, limits: Option[*WGPUInstanceLimits]) -> WGPUStatus`
+- `pub fun Api.wgpuHasInstanceFeature(self, feature: WGPUInstanceFeatureName) -> WGPUBool`
+- `pub fun Api.wgpuGetProcAddress(self, procName: WGPUStringView) -> WGPUProc`
+- `pub fun Api.wgpuAdapterGetFeatures(self, adapter: WGPUAdapter, features: Option[*WGPUSupportedFeatures])`
+- `pub fun Api.wgpuAdapterGetInfo(self, adapter: WGPUAdapter, info: Option[*WGPUAdapterInfo]) -> WGPUStatus`
+- `pub fun Api.wgpuAdapterGetLimits(self, adapter: WGPUAdapter, limits: Option[*WGPULimits]) -> WGPUStatus`
+- `pub fun Api.wgpuAdapterHasFeature(self, adapter: WGPUAdapter, feature: WGPUFeatureName) -> WGPUBool`
+- `pub fun Api.wgpuAdapterRequestDevice(self, adapter: WGPUAdapter, descriptor: Option[*WGPUDeviceDescriptor], callbackInfo: WGPURequestDeviceCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuAdapterAddRef(self, adapter: WGPUAdapter)`
+- `pub fun Api.wgpuAdapterRelease(self, adapter: WGPUAdapter)`
+- `pub fun Api.wgpuAdapterInfoFreeMembers(self, adapterInfo: WGPUAdapterInfo)`
+- `pub fun Api.wgpuBindGroupSetLabel(self, bindGroup: WGPUBindGroup, label: WGPUStringView)`
+- `pub fun Api.wgpuBindGroupAddRef(self, bindGroup: WGPUBindGroup)`
+- `pub fun Api.wgpuBindGroupRelease(self, bindGroup: WGPUBindGroup)`
+- `pub fun Api.wgpuBindGroupLayoutSetLabel(self, bindGroupLayout: WGPUBindGroupLayout, label: WGPUStringView)`
+- `pub fun Api.wgpuBindGroupLayoutAddRef(self, bindGroupLayout: WGPUBindGroupLayout)`
+- `pub fun Api.wgpuBindGroupLayoutRelease(self, bindGroupLayout: WGPUBindGroupLayout)`
+- `pub fun Api.wgpuBufferDestroy(self, buffer: WGPUBuffer)`
+- `pub fun Api.wgpuBufferGetConstMappedRange(self, buffer: WGPUBuffer, offset: USize, size: USize) -> Option[*ffi.CVoid]`
+- `pub fun Api.wgpuBufferGetMappedRange(self, buffer: WGPUBuffer, offset: USize, size: USize) -> Option[*ffi.CVoid]`
+- `pub fun Api.wgpuBufferGetMapState(self, buffer: WGPUBuffer) -> WGPUBufferMapState`
+- `pub fun Api.wgpuBufferGetSize(self, buffer: WGPUBuffer) -> U64`
+- `pub fun Api.wgpuBufferGetUsage(self, buffer: WGPUBuffer) -> WGPUBufferUsage`
+- `pub fun Api.wgpuBufferMapAsync(self, buffer: WGPUBuffer, mode: WGPUMapMode, offset: USize, size: USize, callbackInfo: WGPUBufferMapCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuBufferReadMappedRange(self, buffer: WGPUBuffer, offset: USize, data: Option[*ffi.CVoid], size: USize) -> WGPUStatus`
+- `pub fun Api.wgpuBufferSetLabel(self, buffer: WGPUBuffer, label: WGPUStringView)`
+- `pub fun Api.wgpuBufferUnmap(self, buffer: WGPUBuffer)`
+- `pub fun Api.wgpuBufferWriteMappedRange(self, buffer: WGPUBuffer, offset: USize, data: Option[*ffi.CVoid], size: USize) -> WGPUStatus`
+- `pub fun Api.wgpuBufferAddRef(self, buffer: WGPUBuffer)`
+- `pub fun Api.wgpuBufferRelease(self, buffer: WGPUBuffer)`
+- `pub fun Api.wgpuCommandBufferSetLabel(self, commandBuffer: WGPUCommandBuffer, label: WGPUStringView)`
+- `pub fun Api.wgpuCommandBufferAddRef(self, commandBuffer: WGPUCommandBuffer)`
+- `pub fun Api.wgpuCommandBufferRelease(self, commandBuffer: WGPUCommandBuffer)`
+- `pub fun Api.wgpuCommandEncoderBeginComputePass(self, commandEncoder: WGPUCommandEncoder, descriptor: Option[*WGPUComputePassDescriptor]) -> WGPUComputePassEncoder`
+- `pub fun Api.wgpuCommandEncoderBeginRenderPass(self, commandEncoder: WGPUCommandEncoder, descriptor: Option[*WGPURenderPassDescriptor]) -> WGPURenderPassEncoder`
+- `pub fun Api.wgpuCommandEncoderClearBuffer(self, commandEncoder: WGPUCommandEncoder, buffer: WGPUBuffer, offset: U64, size: U64)`
+- `pub fun Api.wgpuCommandEncoderCopyBufferToBuffer(self, commandEncoder: WGPUCommandEncoder, source: WGPUBuffer, sourceOffset: U64, destination: WGPUBuffer, destinationOffset: U64, size: U64)`
+- `pub fun Api.wgpuCommandEncoderCopyBufferToTexture(self, commandEncoder: WGPUCommandEncoder, source: Option[*WGPUTexelCopyBufferInfo], destination: Option[*WGPUTexelCopyTextureInfo], copySize: Option[*WGPUExtent3D])`
+- `pub fun Api.wgpuCommandEncoderCopyTextureToBuffer(self, commandEncoder: WGPUCommandEncoder, source: Option[*WGPUTexelCopyTextureInfo], destination: Option[*WGPUTexelCopyBufferInfo], copySize: Option[*WGPUExtent3D])`
+- `pub fun Api.wgpuCommandEncoderCopyTextureToTexture(self, commandEncoder: WGPUCommandEncoder, source: Option[*WGPUTexelCopyTextureInfo], destination: Option[*WGPUTexelCopyTextureInfo], copySize: Option[*WGPUExtent3D])`
+- `pub fun Api.wgpuCommandEncoderFinish(self, commandEncoder: WGPUCommandEncoder, descriptor: Option[*WGPUCommandBufferDescriptor]) -> WGPUCommandBuffer`
+- `pub fun Api.wgpuCommandEncoderInsertDebugMarker(self, commandEncoder: WGPUCommandEncoder, markerLabel: WGPUStringView)`
+- `pub fun Api.wgpuCommandEncoderPopDebugGroup(self, commandEncoder: WGPUCommandEncoder)`
+- `pub fun Api.wgpuCommandEncoderPushDebugGroup(self, commandEncoder: WGPUCommandEncoder, groupLabel: WGPUStringView)`
+- `pub fun Api.wgpuCommandEncoderResolveQuerySet(self, commandEncoder: WGPUCommandEncoder, querySet: WGPUQuerySet, firstQuery: U32, queryCount: U32, destination: WGPUBuffer, destinationOffset: U64)`
+- `pub fun Api.wgpuCommandEncoderSetLabel(self, commandEncoder: WGPUCommandEncoder, label: WGPUStringView)`
+- `pub fun Api.wgpuCommandEncoderWriteTimestamp(self, commandEncoder: WGPUCommandEncoder, querySet: WGPUQuerySet, queryIndex: U32)`
+- `pub fun Api.wgpuCommandEncoderAddRef(self, commandEncoder: WGPUCommandEncoder)`
+- `pub fun Api.wgpuCommandEncoderRelease(self, commandEncoder: WGPUCommandEncoder)`
+- `pub fun Api.wgpuComputePassEncoderDispatchWorkgroups(self, computePassEncoder: WGPUComputePassEncoder, workgroupCountX: U32, workgroupCountY: U32, workgroupCountZ: U32)`
+- `pub fun Api.wgpuComputePassEncoderDispatchWorkgroupsIndirect(self, computePassEncoder: WGPUComputePassEncoder, indirectBuffer: WGPUBuffer, indirectOffset: U64)`
+- `pub fun Api.wgpuComputePassEncoderEnd(self, computePassEncoder: WGPUComputePassEncoder)`
+- `pub fun Api.wgpuComputePassEncoderInsertDebugMarker(self, computePassEncoder: WGPUComputePassEncoder, markerLabel: WGPUStringView)`
+- `pub fun Api.wgpuComputePassEncoderPopDebugGroup(self, computePassEncoder: WGPUComputePassEncoder)`
+- `pub fun Api.wgpuComputePassEncoderPushDebugGroup(self, computePassEncoder: WGPUComputePassEncoder, groupLabel: WGPUStringView)`
+- `pub fun Api.wgpuComputePassEncoderSetBindGroup(self, computePassEncoder: WGPUComputePassEncoder, groupIndex: U32, group: WGPUBindGroup, dynamicOffsetCount: USize, dynamicOffsets: Option[*U32])`
+- `pub fun Api.wgpuComputePassEncoderSetImmediates(self, computePassEncoder: WGPUComputePassEncoder, offset: U32, data: Option[*ffi.CVoid], size: USize)`
+- `pub fun Api.wgpuComputePassEncoderSetLabel(self, computePassEncoder: WGPUComputePassEncoder, label: WGPUStringView)`
+- `pub fun Api.wgpuComputePassEncoderSetPipeline(self, computePassEncoder: WGPUComputePassEncoder, pipeline: WGPUComputePipeline)`
+- `pub fun Api.wgpuComputePassEncoderAddRef(self, computePassEncoder: WGPUComputePassEncoder)`
+- `pub fun Api.wgpuComputePassEncoderRelease(self, computePassEncoder: WGPUComputePassEncoder)`
+- `pub fun Api.wgpuComputePipelineGetBindGroupLayout(self, computePipeline: WGPUComputePipeline, groupIndex: U32) -> WGPUBindGroupLayout`
+- `pub fun Api.wgpuComputePipelineSetLabel(self, computePipeline: WGPUComputePipeline, label: WGPUStringView)`
+- `pub fun Api.wgpuComputePipelineAddRef(self, computePipeline: WGPUComputePipeline)`
+- `pub fun Api.wgpuComputePipelineRelease(self, computePipeline: WGPUComputePipeline)`
+- `pub fun Api.wgpuDeviceCreateBindGroup(self, device: WGPUDevice, descriptor: Option[*WGPUBindGroupDescriptor]) -> WGPUBindGroup`
+- `pub fun Api.wgpuDeviceCreateBindGroupLayout(self, device: WGPUDevice, descriptor: Option[*WGPUBindGroupLayoutDescriptor]) -> WGPUBindGroupLayout`
+- `pub fun Api.wgpuDeviceCreateBuffer(self, device: WGPUDevice, descriptor: Option[*WGPUBufferDescriptor]) -> WGPUBuffer`
+- `pub fun Api.wgpuDeviceCreateCommandEncoder(self, device: WGPUDevice, descriptor: Option[*WGPUCommandEncoderDescriptor]) -> WGPUCommandEncoder`
+- `pub fun Api.wgpuDeviceCreateComputePipeline(self, device: WGPUDevice, descriptor: Option[*WGPUComputePipelineDescriptor]) -> WGPUComputePipeline`
+- `pub fun Api.wgpuDeviceCreateComputePipelineAsync(self, device: WGPUDevice, descriptor: Option[*WGPUComputePipelineDescriptor], callbackInfo: WGPUCreateComputePipelineAsyncCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuDeviceCreatePipelineLayout(self, device: WGPUDevice, descriptor: Option[*WGPUPipelineLayoutDescriptor]) -> WGPUPipelineLayout`
+- `pub fun Api.wgpuDeviceCreateQuerySet(self, device: WGPUDevice, descriptor: Option[*WGPUQuerySetDescriptor]) -> WGPUQuerySet`
+- `pub fun Api.wgpuDeviceCreateRenderBundleEncoder(self, device: WGPUDevice, descriptor: Option[*WGPURenderBundleEncoderDescriptor]) -> WGPURenderBundleEncoder`
+- `pub fun Api.wgpuDeviceCreateRenderPipeline(self, device: WGPUDevice, descriptor: Option[*WGPURenderPipelineDescriptor]) -> WGPURenderPipeline`
+- `pub fun Api.wgpuDeviceCreateRenderPipelineAsync(self, device: WGPUDevice, descriptor: Option[*WGPURenderPipelineDescriptor], callbackInfo: WGPUCreateRenderPipelineAsyncCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuDeviceCreateSampler(self, device: WGPUDevice, descriptor: Option[*WGPUSamplerDescriptor]) -> WGPUSampler`
+- `pub fun Api.wgpuDeviceCreateShaderModule(self, device: WGPUDevice, descriptor: Option[*WGPUShaderModuleDescriptor]) -> WGPUShaderModule`
+- `pub fun Api.wgpuDeviceCreateTexture(self, device: WGPUDevice, descriptor: Option[*WGPUTextureDescriptor]) -> WGPUTexture`
+- `pub fun Api.wgpuDeviceDestroy(self, device: WGPUDevice)`
+- `pub fun Api.wgpuDeviceGetAdapterInfo(self, device: WGPUDevice, adapterInfo: Option[*WGPUAdapterInfo]) -> WGPUStatus`
+- `pub fun Api.wgpuDeviceGetFeatures(self, device: WGPUDevice, features: Option[*WGPUSupportedFeatures])`
+- `pub fun Api.wgpuDeviceGetLimits(self, device: WGPUDevice, limits: Option[*WGPULimits]) -> WGPUStatus`
+- `pub fun Api.wgpuDeviceGetLostFuture(self, device: WGPUDevice) -> WGPUFuture`
+- `pub fun Api.wgpuDeviceGetQueue(self, device: WGPUDevice) -> WGPUQueue`
+- `pub fun Api.wgpuDeviceHasFeature(self, device: WGPUDevice, feature: WGPUFeatureName) -> WGPUBool`
+- `pub fun Api.wgpuDevicePopErrorScope(self, device: WGPUDevice, callbackInfo: WGPUPopErrorScopeCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuDevicePushErrorScope(self, device: WGPUDevice, filter: WGPUErrorFilter)`
+- `pub fun Api.wgpuDeviceSetLabel(self, device: WGPUDevice, label: WGPUStringView)`
+- `pub fun Api.wgpuDeviceAddRef(self, device: WGPUDevice)`
+- `pub fun Api.wgpuDeviceRelease(self, device: WGPUDevice)`
+- `pub fun Api.wgpuExternalTextureSetLabel(self, externalTexture: WGPUExternalTexture, label: WGPUStringView)`
+- `pub fun Api.wgpuExternalTextureAddRef(self, externalTexture: WGPUExternalTexture)`
+- `pub fun Api.wgpuExternalTextureRelease(self, externalTexture: WGPUExternalTexture)`
+- `pub fun Api.wgpuInstanceCreateSurface(self, instance: WGPUInstance, descriptor: Option[*WGPUSurfaceDescriptor]) -> WGPUSurface`
+- `pub fun Api.wgpuInstanceGetWGSLLanguageFeatures(self, instance: WGPUInstance, features: Option[*WGPUSupportedWGSLLanguageFeatures])`
+- `pub fun Api.wgpuInstanceHasWGSLLanguageFeature(self, instance: WGPUInstance, feature: WGPUWGSLLanguageFeatureName) -> WGPUBool`
+- `pub fun Api.wgpuInstanceProcessEvents(self, instance: WGPUInstance)`
+- `pub fun Api.wgpuInstanceRequestAdapter(self, instance: WGPUInstance, options: Option[*WGPURequestAdapterOptions], callbackInfo: WGPURequestAdapterCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuInstanceWaitAny(self, instance: WGPUInstance, futureCount: USize, futures: Option[*WGPUFutureWaitInfo], timeoutNS: U64) -> WGPUWaitStatus`
+- `pub fun Api.wgpuInstanceAddRef(self, instance: WGPUInstance)`
+- `pub fun Api.wgpuInstanceRelease(self, instance: WGPUInstance)`
+- `pub fun Api.wgpuPipelineLayoutSetLabel(self, pipelineLayout: WGPUPipelineLayout, label: WGPUStringView)`
+- `pub fun Api.wgpuPipelineLayoutAddRef(self, pipelineLayout: WGPUPipelineLayout)`
+- `pub fun Api.wgpuPipelineLayoutRelease(self, pipelineLayout: WGPUPipelineLayout)`
+- `pub fun Api.wgpuQuerySetDestroy(self, querySet: WGPUQuerySet)`
+- `pub fun Api.wgpuQuerySetGetCount(self, querySet: WGPUQuerySet) -> U32`
+- `pub fun Api.wgpuQuerySetGetType(self, querySet: WGPUQuerySet) -> WGPUQueryType`
+- `pub fun Api.wgpuQuerySetSetLabel(self, querySet: WGPUQuerySet, label: WGPUStringView)`
+- `pub fun Api.wgpuQuerySetAddRef(self, querySet: WGPUQuerySet)`
+- `pub fun Api.wgpuQuerySetRelease(self, querySet: WGPUQuerySet)`
+- `pub fun Api.wgpuQueueOnSubmittedWorkDone(self, queue: WGPUQueue, callbackInfo: WGPUQueueWorkDoneCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuQueueSetLabel(self, queue: WGPUQueue, label: WGPUStringView)`
+- `pub fun Api.wgpuQueueSubmit(self, queue: WGPUQueue, commandCount: USize, commands: Option[*WGPUCommandBuffer])`
+- `pub fun Api.wgpuQueueWriteBuffer(self, queue: WGPUQueue, buffer: WGPUBuffer, bufferOffset: U64, data: Option[*ffi.CVoid], size: USize)`
+- `pub fun Api.wgpuQueueWriteTexture(self, queue: WGPUQueue, destination: Option[*WGPUTexelCopyTextureInfo], data: Option[*ffi.CVoid], dataSize: USize, dataLayout: Option[*WGPUTexelCopyBufferLayout], writeSize: Option[*WGPUExtent3D])`
+- `pub fun Api.wgpuQueueAddRef(self, queue: WGPUQueue)`
+- `pub fun Api.wgpuQueueRelease(self, queue: WGPUQueue)`
+- `pub fun Api.wgpuRenderBundleSetLabel(self, renderBundle: WGPURenderBundle, label: WGPUStringView)`
+- `pub fun Api.wgpuRenderBundleAddRef(self, renderBundle: WGPURenderBundle)`
+- `pub fun Api.wgpuRenderBundleRelease(self, renderBundle: WGPURenderBundle)`
+- `pub fun Api.wgpuRenderBundleEncoderDraw(self, renderBundleEncoder: WGPURenderBundleEncoder, vertexCount: U32, instanceCount: U32, firstVertex: U32, firstInstance: U32)`
+- `pub fun Api.wgpuRenderBundleEncoderDrawIndexed(self, renderBundleEncoder: WGPURenderBundleEncoder, indexCount: U32, instanceCount: U32, firstIndex: U32, baseVertex: I32, firstInstance: U32)`
+- `pub fun Api.wgpuRenderBundleEncoderDrawIndexedIndirect(self, renderBundleEncoder: WGPURenderBundleEncoder, indirectBuffer: WGPUBuffer, indirectOffset: U64)`
+- `pub fun Api.wgpuRenderBundleEncoderDrawIndirect(self, renderBundleEncoder: WGPURenderBundleEncoder, indirectBuffer: WGPUBuffer, indirectOffset: U64)`
+- `pub fun Api.wgpuRenderBundleEncoderFinish(self, renderBundleEncoder: WGPURenderBundleEncoder, descriptor: Option[*WGPURenderBundleDescriptor]) -> WGPURenderBundle`
+- `pub fun Api.wgpuRenderBundleEncoderInsertDebugMarker(self, renderBundleEncoder: WGPURenderBundleEncoder, markerLabel: WGPUStringView)`
+- `pub fun Api.wgpuRenderBundleEncoderPopDebugGroup(self, renderBundleEncoder: WGPURenderBundleEncoder)`
+- `pub fun Api.wgpuRenderBundleEncoderPushDebugGroup(self, renderBundleEncoder: WGPURenderBundleEncoder, groupLabel: WGPUStringView)`
+- `pub fun Api.wgpuRenderBundleEncoderSetBindGroup(self, renderBundleEncoder: WGPURenderBundleEncoder, groupIndex: U32, group: WGPUBindGroup, dynamicOffsetCount: USize, dynamicOffsets: Option[*U32])`
+- `pub fun Api.wgpuRenderBundleEncoderSetImmediates(self, renderBundleEncoder: WGPURenderBundleEncoder, offset: U32, data: Option[*ffi.CVoid], size: USize)`
+- `pub fun Api.wgpuRenderBundleEncoderSetIndexBuffer(self, renderBundleEncoder: WGPURenderBundleEncoder, buffer: WGPUBuffer, format: WGPUIndexFormat, offset: U64, size: U64)`
+- `pub fun Api.wgpuRenderBundleEncoderSetLabel(self, renderBundleEncoder: WGPURenderBundleEncoder, label: WGPUStringView)`
+- `pub fun Api.wgpuRenderBundleEncoderSetPipeline(self, renderBundleEncoder: WGPURenderBundleEncoder, pipeline: WGPURenderPipeline)`
+- `pub fun Api.wgpuRenderBundleEncoderSetVertexBuffer(self, renderBundleEncoder: WGPURenderBundleEncoder, slot: U32, buffer: WGPUBuffer, offset: U64, size: U64)`
+- `pub fun Api.wgpuRenderBundleEncoderAddRef(self, renderBundleEncoder: WGPURenderBundleEncoder)`
+- `pub fun Api.wgpuRenderBundleEncoderRelease(self, renderBundleEncoder: WGPURenderBundleEncoder)`
+- `pub fun Api.wgpuRenderPassEncoderBeginOcclusionQuery(self, renderPassEncoder: WGPURenderPassEncoder, queryIndex: U32)`
+- `pub fun Api.wgpuRenderPassEncoderDraw(self, renderPassEncoder: WGPURenderPassEncoder, vertexCount: U32, instanceCount: U32, firstVertex: U32, firstInstance: U32)`
+- `pub fun Api.wgpuRenderPassEncoderDrawIndexed(self, renderPassEncoder: WGPURenderPassEncoder, indexCount: U32, instanceCount: U32, firstIndex: U32, baseVertex: I32, firstInstance: U32)`
+- `pub fun Api.wgpuRenderPassEncoderDrawIndexedIndirect(self, renderPassEncoder: WGPURenderPassEncoder, indirectBuffer: WGPUBuffer, indirectOffset: U64)`
+- `pub fun Api.wgpuRenderPassEncoderDrawIndirect(self, renderPassEncoder: WGPURenderPassEncoder, indirectBuffer: WGPUBuffer, indirectOffset: U64)`
+- `pub fun Api.wgpuRenderPassEncoderEnd(self, renderPassEncoder: WGPURenderPassEncoder)`
+- `pub fun Api.wgpuRenderPassEncoderEndOcclusionQuery(self, renderPassEncoder: WGPURenderPassEncoder)`
+- `pub fun Api.wgpuRenderPassEncoderExecuteBundles(self, renderPassEncoder: WGPURenderPassEncoder, bundleCount: USize, bundles: Option[*WGPURenderBundle])`
+- `pub fun Api.wgpuRenderPassEncoderInsertDebugMarker(self, renderPassEncoder: WGPURenderPassEncoder, markerLabel: WGPUStringView)`
+- `pub fun Api.wgpuRenderPassEncoderPopDebugGroup(self, renderPassEncoder: WGPURenderPassEncoder)`
+- `pub fun Api.wgpuRenderPassEncoderPushDebugGroup(self, renderPassEncoder: WGPURenderPassEncoder, groupLabel: WGPUStringView)`
+- `pub fun Api.wgpuRenderPassEncoderSetBindGroup(self, renderPassEncoder: WGPURenderPassEncoder, groupIndex: U32, group: WGPUBindGroup, dynamicOffsetCount: USize, dynamicOffsets: Option[*U32])`
+- `pub fun Api.wgpuRenderPassEncoderSetBlendConstant(self, renderPassEncoder: WGPURenderPassEncoder, color: Option[*WGPUColor])`
+- `pub fun Api.wgpuRenderPassEncoderSetImmediates(self, renderPassEncoder: WGPURenderPassEncoder, offset: U32, data: Option[*ffi.CVoid], size: USize)`
+- `pub fun Api.wgpuRenderPassEncoderSetIndexBuffer(self, renderPassEncoder: WGPURenderPassEncoder, buffer: WGPUBuffer, format: WGPUIndexFormat, offset: U64, size: U64)`
+- `pub fun Api.wgpuRenderPassEncoderSetLabel(self, renderPassEncoder: WGPURenderPassEncoder, label: WGPUStringView)`
+- `pub fun Api.wgpuRenderPassEncoderSetPipeline(self, renderPassEncoder: WGPURenderPassEncoder, pipeline: WGPURenderPipeline)`
+- `pub fun Api.wgpuRenderPassEncoderSetScissorRect(self, renderPassEncoder: WGPURenderPassEncoder, x: U32, y: U32, width: U32, height: U32)`
+- `pub fun Api.wgpuRenderPassEncoderSetStencilReference(self, renderPassEncoder: WGPURenderPassEncoder, reference: U32)`
+- `pub fun Api.wgpuRenderPassEncoderSetVertexBuffer(self, renderPassEncoder: WGPURenderPassEncoder, slot: U32, buffer: WGPUBuffer, offset: U64, size: U64)`
+- `pub fun Api.wgpuRenderPassEncoderSetViewport(self, renderPassEncoder: WGPURenderPassEncoder, x: F32, y: F32, width: F32, height: F32, minDepth: F32, maxDepth: F32)`
+- `pub fun Api.wgpuRenderPassEncoderAddRef(self, renderPassEncoder: WGPURenderPassEncoder)`
+- `pub fun Api.wgpuRenderPassEncoderRelease(self, renderPassEncoder: WGPURenderPassEncoder)`
+- `pub fun Api.wgpuRenderPipelineGetBindGroupLayout(self, renderPipeline: WGPURenderPipeline, groupIndex: U32) -> WGPUBindGroupLayout`
+- `pub fun Api.wgpuRenderPipelineSetLabel(self, renderPipeline: WGPURenderPipeline, label: WGPUStringView)`
+- `pub fun Api.wgpuRenderPipelineAddRef(self, renderPipeline: WGPURenderPipeline)`
+- `pub fun Api.wgpuRenderPipelineRelease(self, renderPipeline: WGPURenderPipeline)`
+- `pub fun Api.wgpuSamplerSetLabel(self, sampler: WGPUSampler, label: WGPUStringView)`
+- `pub fun Api.wgpuSamplerAddRef(self, sampler: WGPUSampler)`
+- `pub fun Api.wgpuSamplerRelease(self, sampler: WGPUSampler)`
+- `pub fun Api.wgpuShaderModuleGetCompilationInfo(self, shaderModule: WGPUShaderModule, callbackInfo: WGPUCompilationInfoCallbackInfo) -> WGPUFuture`
+- `pub fun Api.wgpuShaderModuleSetLabel(self, shaderModule: WGPUShaderModule, label: WGPUStringView)`
+- `pub fun Api.wgpuShaderModuleAddRef(self, shaderModule: WGPUShaderModule)`
+- `pub fun Api.wgpuShaderModuleRelease(self, shaderModule: WGPUShaderModule)`
+- `pub fun Api.wgpuSupportedFeaturesFreeMembers(self, supportedFeatures: WGPUSupportedFeatures)`
+- `pub fun Api.wgpuSupportedInstanceFeaturesFreeMembers(self, supportedInstanceFeatures: WGPUSupportedInstanceFeatures)`
+- `pub fun Api.wgpuSupportedWGSLLanguageFeaturesFreeMembers(self, supportedWGSLLanguageFeatures: WGPUSupportedWGSLLanguageFeatures)`
+- `pub fun Api.wgpuSurfaceConfigure(self, surface: WGPUSurface, config: Option[*WGPUSurfaceConfiguration])`
+- `pub fun Api.wgpuSurfaceGetCapabilities(self, surface: WGPUSurface, adapter: WGPUAdapter, capabilities: Option[*WGPUSurfaceCapabilities]) -> WGPUStatus`
+- `pub fun Api.wgpuSurfaceGetCurrentTexture(self, surface: WGPUSurface, surfaceTexture: Option[*WGPUSurfaceTexture])`
+- `pub fun Api.wgpuSurfacePresent(self, surface: WGPUSurface) -> WGPUStatus`
+- `pub fun Api.wgpuSurfaceSetLabel(self, surface: WGPUSurface, label: WGPUStringView)`
+- `pub fun Api.wgpuSurfaceUnconfigure(self, surface: WGPUSurface)`
+- `pub fun Api.wgpuSurfaceAddRef(self, surface: WGPUSurface)`
+- `pub fun Api.wgpuSurfaceRelease(self, surface: WGPUSurface)`
+- `pub fun Api.wgpuSurfaceCapabilitiesFreeMembers(self, surfaceCapabilities: WGPUSurfaceCapabilities)`
+- `pub fun Api.wgpuTextureCreateView(self, texture: WGPUTexture, descriptor: Option[*WGPUTextureViewDescriptor]) -> WGPUTextureView`
+- `pub fun Api.wgpuTextureDestroy(self, texture: WGPUTexture)`
+- `pub fun Api.wgpuTextureGetDepthOrArrayLayers(self, texture: WGPUTexture) -> U32`
+- `pub fun Api.wgpuTextureGetDimension(self, texture: WGPUTexture) -> WGPUTextureDimension`
+- `pub fun Api.wgpuTextureGetFormat(self, texture: WGPUTexture) -> WGPUTextureFormat`
+- `pub fun Api.wgpuTextureGetHeight(self, texture: WGPUTexture) -> U32`
+- `pub fun Api.wgpuTextureGetMipLevelCount(self, texture: WGPUTexture) -> U32`
+- `pub fun Api.wgpuTextureGetSampleCount(self, texture: WGPUTexture) -> U32`
+- `pub fun Api.wgpuTextureGetTextureBindingViewDimension(self, texture: WGPUTexture) -> WGPUTextureViewDimension`
+- `pub fun Api.wgpuTextureGetUsage(self, texture: WGPUTexture) -> WGPUTextureUsage`
+- `pub fun Api.wgpuTextureGetWidth(self, texture: WGPUTexture) -> U32`
+- `pub fun Api.wgpuTextureSetLabel(self, texture: WGPUTexture, label: WGPUStringView)`
+- `pub fun Api.wgpuTextureAddRef(self, texture: WGPUTexture)`
+- `pub fun Api.wgpuTextureRelease(self, texture: WGPUTexture)`
+- `pub fun Api.wgpuTextureViewSetLabel(self, textureView: WGPUTextureView, label: WGPUStringView)`
+- `pub fun Api.wgpuTextureViewAddRef(self, textureView: WGPUTextureView)`
+- `pub fun Api.wgpuTextureViewRelease(self, textureView: WGPUTextureView)`
+- `pub const WGPU_STRLEN_VALUE: USize` — Sentinel length for `WGPUStringView` indicating a NUL-terminated C string (`SIZE_MAX`).
+- `pub const WGPU_WHOLE_SIZE_VALUE: U64` — Sentinel byte size extending to the end of a buffer (`UINT64_MAX`).
+- `pub const WGPU_LIMIT_U32_UNDEFINED_VALUE: U32` — Sentinel value indicating an unspecified 32-bit limit (`UINT32_MAX`).
+- `pub const WGPU_LIMIT_U64_UNDEFINED_VALUE: U64` — Sentinel value indicating an unspecified 64-bit limit (`UINT64_MAX`).
+- `pub const WGPU_FALSE_VALUE: WGPUBool` — Sentinel value indicating an unspecified 64-bit limit (`UINT64_MAX`).
+- `pub const WGPU_TRUE_VALUE: WGPUBool` — Sentinel value indicating an unspecified 64-bit limit (`UINT64_MAX`).
+- `pub const ERR_OBJECT_RELEASED: I32`
+- `pub const ERR_INVALID_ARGUMENT: I32`
+- `pub const ERR_CREATION_FAILED: I32`
+- `pub const ERR_ADAPTER_REQUEST_FAILED: I32`
+- `pub const ERR_DEVICE_REQUEST_FAILED: I32`
+- `pub const ERR_OPERATION_FAILED: I32`
+- `pub fun ErrorCodeName(code: I32) -> String` — Returns a human-readable symbolic name for a `wgpu` binding error code.
+- `pub fun BackendTypeName(backend: WGPUBackendType) -> String` — Returns a human-readable name for a `WGPUBackendType` value.
+- `pub fun AdapterTypeName(adapterType: WGPUAdapterType) -> String` — Returns a human-readable name for a `WGPUAdapterType` value.
+- `pub fun RequestAdapterStatusName(status: WGPURequestAdapterStatus) -> String` — Returns a human-readable name for a `WGPURequestAdapterStatus` value.
+- `pub fun RequestDeviceStatusName(status: WGPURequestDeviceStatus) -> String` — Returns a human-readable name for a `WGPURequestDeviceStatus` value.
+- `pub fun BufferMapStateName(state: WGPUBufferMapState) -> String` — Returns a human-readable name for a `WGPUBufferMapState` value.
+- `pub struct WgpuError { pub code: I32 pub status: I32 pub message: String }` — Structured error returned by `wgpu` loader, object creation, and GPU operations.
+- `pub fun WgpuError.New(code: I32, message: String) -> WgpuError` — Constructs a binding error with an explicit error code and message.
+- `pub fun WgpuError.FromLoadError(err: LoadError) -> WgpuError` — Wraps a dynamic library `LoadError` into a `WgpuError`.
+- `pub fun WgpuError.FromStatus(code: I32, status: I32, message: String) -> WgpuError` — Constructs an error carrying a native WebGPU status code.
+- `pub fun WgpuError.IsLibraryMissing(self) -> Bool` — Returns `true` if the `wgpu_native` shared library could not be loaded.
+- `pub fun WgpuError.IsObjectReleased(self) -> Bool` — Returns `true` if an operation was attempted on an already-released handle.
+- `pub fun WgpuError.ToString(self) -> String` — Formats the error as a readable diagnostic string.
+- `pub fun EmptyStringView() -> WGPUStringView` — Returns an empty `WGPUStringView` (`{ NULL, 0 }`).
+- `pub fun NullTerminatedStringView(ptr: Option[*U8]) -> WGPUStringView` — Constructs a NUL-terminated `WGPUStringView` (`{ ptr, WGPU_STRLEN_VALUE }`).
+- `pub fun StringViewFromPtr(ptr: Option[*U8], length: USize) -> WGPUStringView` — Constructs an explicitly sized `WGPUStringView` from a pointer and byte length.
+- `pub fun StringViewToString(view: WGPUStringView) -> String` — Converts a `WGPUStringView` (either explicit-length or `WGPU_STRLEN` NUL-terminated) into a Lin `String`.
+- `pub fun AllocStringView(s: String) -> WGPUStringView` — Allocates an unmanaged UTF-8 buffer for `s` and returns a `WGPUStringView` referencing it.
+- `pub fun FreeStringView(view: WGPUStringView)` — Releases the unmanaged buffer owned by a `WGPUStringView` created with `AllocStringView`.
+- `pub fun DefaultRequestAdapterOptions(powerPreference: WGPUPowerPreference, backendType: WGPUBackendType, forceFallback: Bool) -> WGPURequestAdapterOptions` — Constructs default `WGPURequestAdapterOptions` for adapter enumeration.
+- `pub fun MakeBufferDescriptor(label: WGPUStringView, size: U64, usage: WGPUBufferUsage, mappedAtCreation: Bool) -> WGPUBufferDescriptor` — Constructs a `WGPUBufferDescriptor` with the given label, byte size, usage bitmask, and mapping flag.
+- `pub struct AdapterInfo { pub vendor: String pub architecture: String pub device: String pub description: String pub backendType: WGPUBackendType pub adapterType: WGPUAdapterType pub vendorID: U32 pub deviceID: U32 }` — Owned snapshot of `WGPUAdapterInfo` strings and hardware metadata.
+- `pub fun AdapterInfo.ToString(self) -> String` — Formats a concise one-line summary of the adapter.
+- `pub struct Instance { /* private fields */ }` — Top-level WebGPU instance handle. Release with `defer inst.Release()`.
+- `pub fun Instance.Create() -> Result[Instance,WgpuError]` — Creates a WebGPU instance using the default `wgpu_native` shared library resolution.
+- `pub fun Instance.CreateWithLibrary(libPath: String) -> Result[Instance,WgpuError]` — Creates a WebGPU instance using an explicit `wgpu_native` library path (or default if empty).
+- `pub fun Instance.IsValid(self) -> Bool` — Returns `true` if this instance has not been released.
+- `pub fun Instance.Raw(self) -> WGPUInstance` — Returns the underlying `WGPUInstance` handle.
+- `pub fun Instance.ProcessEvents(self)` — Processes pending asynchronous WebGPU events on this instance.
+- `pub fun Instance.RequestAdapter(self, options: WGPURequestAdapterOptions) -> Result[Adapter,WgpuError]` — Requests a GPU adapter matching `options`.
+- `pub fun Instance.RequestDefaultAdapter(self) -> Result[Adapter,WgpuError]` — Requests a default high-performance GPU adapter.
+- `pub fun Instance.Release(self)` — Releases the underlying `WGPUInstance`. Safe to call multiple times.
+- `pub struct Adapter { /* private fields */ }` — Physical GPU adapter handle. Release with `defer adapter.Release()`.
+- `pub fun Adapter.IsValid(self) -> Bool` — Returns `true` if this adapter has not been released.
+- `pub fun Adapter.Raw(self) -> WGPUAdapter` — Returns the underlying `WGPUAdapter` handle.
+- `pub fun Adapter.GetInfo(self) -> Result[AdapterInfo,WgpuError]` — Queries hardware and driver metadata for this adapter.
+- `pub fun Adapter.RequestDevice(self, label: String) -> Result[Device,WgpuError]` — Requests a logical `Device` from this adapter.
+- `pub fun Adapter.Release(self)` — Releases the underlying `WGPUAdapter`. Safe to call multiple times.
+- `pub struct Device { /* private fields */ }` — Logical WebGPU device handle. Release with `defer device.Release()`.
+- `pub fun Device.IsValid(self) -> Bool` — Returns `true` if this device has not been released.
+- `pub fun Device.Raw(self) -> WGPUDevice` — Returns the underlying `WGPUDevice` handle.
+- `pub fun Device.GetQueue(self) -> Result[Queue,WgpuError]` — Retrieves the default command submission `Queue` for this device.
+- `pub fun Device.CreateBuffer(self, label: String, size: U64, usage: WGPUBufferUsage, mappedAtCreation: Bool) -> Result[Buffer,WgpuError]` — Creates a GPU `Buffer` with the specified label, byte size, usage bitmask, and initial mapping state.
+- `pub fun Device.CreateShaderModuleWGSL(self, label: String, wgslCode: String) -> Result[ShaderModule,WgpuError]` — Compiles a WGSL shader source string into a `ShaderModule`.
+- `pub fun Device.CreateCommandEncoder(self, label: String) -> Result[CommandEncoder,WgpuError]` — Creates a `CommandEncoder` for recording GPU commands.
+- `pub fun Device.Destroy(self)` — Explicitly destroys the device before releasing its handle.
+- `pub fun Device.Release(self)` — Releases the underlying `WGPUDevice`. Safe to call multiple times.
+- `pub struct Queue { /* private fields */ }` — WebGPU command submission queue. Release with `defer queue.Release()`.
+- `pub fun Queue.IsValid(self) -> Bool` — Returns `true` if this queue has not been released.
+- `pub fun Queue.Raw(self) -> WGPUQueue` — Returns the underlying `WGPUQueue` handle.
+- `pub fun Queue.WriteBuffer(self, buffer: Buffer, offset: U64, data: List[U8]) -> Result[Unit,WgpuError]` — Schedules a byte upload from `data` into `buffer` at `offset`.
+- `pub fun Queue.Submit(self, commands: List[CommandBuffer]) -> Result[Unit,WgpuError]` — Submits a list of finished command buffers to the GPU queue.
+- `pub fun Queue.SubmitOne(self, command: CommandBuffer) -> Result[Unit,WgpuError]` — Submits a single finished command buffer to the GPU queue.
+- `pub fun Queue.Release(self)` — Releases the underlying `WGPUQueue`. Safe to call multiple times.
+- `pub struct Buffer { /* private fields */ }` — WebGPU GPU buffer handle. Release with `defer buffer.Release()`.
+- `pub fun Buffer.IsValid(self) -> Bool` — Returns `true` if this buffer has not been released.
+- `pub fun Buffer.Raw(self) -> WGPUBuffer` — Returns the underlying `WGPUBuffer` handle.
+- `pub fun Buffer.Size(self) -> U64` — Returns the size of this buffer in bytes (or `0` if released).
+- `pub fun Buffer.Usage(self) -> WGPUBufferUsage` — Returns the `WGPUBufferUsage` bitmask of this buffer (or `WGPUBufferUsage_None` if released).
+- `pub fun Buffer.MapState(self) -> WGPUBufferMapState` — Returns the current `WGPUBufferMapState` of this buffer.
+- `pub fun Buffer.Unmap(self)` — Unmaps a previously mapped buffer.
+- `pub fun Buffer.Destroy(self)` — Explicitly destroys the GPU memory backing this buffer.
+- `pub fun Buffer.Release(self)` — Releases the underlying `WGPUBuffer`. Safe to call multiple times.
+- `pub struct ShaderModule { /* private fields */ }` — Compiled WebGPU shader module handle. Release with `defer shader.Release()`.
+- `pub fun ShaderModule.IsValid(self) -> Bool` — Returns `true` if this shader module has not been released.
+- `pub fun ShaderModule.Raw(self) -> WGPUShaderModule` — Returns the underlying `WGPUShaderModule` handle.
+- `pub fun ShaderModule.Release(self)` — Releases the underlying `WGPUShaderModule`. Safe to call multiple times.
+- `pub struct CommandEncoder { /* private fields */ }` — WebGPU command encoder handle. Release with `defer encoder.Release()`.
+- `pub fun CommandEncoder.IsValid(self) -> Bool` — Returns `true` if this command encoder has not been released.
+- `pub fun CommandEncoder.Raw(self) -> WGPUCommandEncoder` — Returns the underlying `WGPUCommandEncoder` handle.
+- `pub fun CommandEncoder.CopyBufferToBuffer(self, src: Buffer, srcOffset: U64, dst: Buffer, dstOffset: U64, size: U64) -> Result[Unit,WgpuError]` — Encodes a GPU-to-GPU buffer copy command.
+- `pub fun CommandEncoder.ClearBuffer(self, buffer: Buffer, offset: U64, size: U64) -> Result[Unit,WgpuError]` — Encodes a zero-fill command over `[offset, offset + size)` in `buffer`.
+- `pub fun CommandEncoder.Finish(self, label: String) -> Result[CommandBuffer,WgpuError]` — Finishes recording and produces a submittable `CommandBuffer`.
+- `pub fun CommandEncoder.Release(self)` — Releases the underlying `WGPUCommandEncoder`. Safe to call multiple times.
+- `pub struct CommandBuffer { /* private fields */ }` — Recorded WebGPU command buffer handle. Release with `defer cmd.Release()`.
+- `pub fun CommandBuffer.IsValid(self) -> Bool` — Returns `true` if this command buffer has not been released.
+- `pub fun CommandBuffer.Raw(self) -> WGPUCommandBuffer` — Returns the underlying `WGPUCommandBuffer` handle.
+- `pub fun CommandBuffer.Release(self)` — Releases the underlying `WGPUCommandBuffer`. Safe to call multiple times.
+

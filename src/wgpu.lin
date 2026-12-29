@@ -3,7 +3,6 @@
 import core.ffi
 import core.alloc
 import std.ffi as sffi
-import std.time
 import core.atomic
 
 // --- WebGPU Sentinel Constants ---
@@ -565,7 +564,7 @@ def Instance {
 		for unsafe state[0].done.Load() == REQUEST_DONE_PENDING && polls < REQUEST_POLL_LIMIT {
 			self.state.api.wgpuInstanceProcessEvents(self.state.raw)
 			if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
-				time.SleepMillis(1)
+				PollYieldMillis(1)
 			}
 			polls += 1
 		}
@@ -745,7 +744,7 @@ def Adapter {
 		for unsafe state[0].done.Load() == REQUEST_DONE_PENDING && polls < REQUEST_POLL_LIMIT {
 			self.state.instance.ProcessEvents()
 			if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
-				time.SleepMillis(1)
+				PollYieldMillis(1)
 			}
 			polls += 1
 		}
