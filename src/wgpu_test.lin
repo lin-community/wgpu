@@ -287,7 +287,11 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	}
 	let msgView = AllocStringView("no vulkan driver")
 
-	let adapterCb = ffi.CFunc.Of(OnRequestAdapterCallback)
+	// WORKAROUND(lin): see LIN_ISSUES.md #ISSUE-140
+	let adapterCb = match RequestAdapterCallbackPtr() {
+		.Some(f) => f
+		.None => panic "RequestAdapterCallbackPtr returned None"
+	}
 	unsafe {
 		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterState as *ffi.CVoid), .None)
 	}
@@ -310,7 +314,11 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 		deviceState[0].done = atomic.U32.New(0)
 	}
 	let devMsg = AllocStringView("device limit exceeded")
-	let deviceCb = ffi.CFunc.Of(OnRequestDeviceCallback)
+	// WORKAROUND(lin): see LIN_ISSUES.md #ISSUE-140
+	let deviceCb = match RequestDeviceCallbackPtr() {
+		.Some(f) => f
+		.None => panic "RequestDeviceCallbackPtr returned None"
+	}
 	unsafe {
 		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceState as *ffi.CVoid), .None)
 	}

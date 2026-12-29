@@ -413,6 +413,70 @@ fun OnRequestDeviceCallback(
 	}
 }
 
+// WORKAROUND(lin): see LIN_ISSUES.md #ISSUE-140
+// On aarch64 (AAPCS64), Lin 0.22.0-rc.1 CFunc callers unpack 16-byte WGPUStringView into
+// x2/x3 and pass userdata1 in x4, while CFunc.Of trampolines still expect 1 register per param.
+// Unpacking WGPUStringView into two scalar params matches AAPCS64 bit-for-bit on arm64.
+@When(BuildTarget.ARCH == .AArch64)
+@NoGC
+fun OnRequestAdapterCallbackArm64(
+	status: WGPURequestAdapterStatus,
+	adapter: WGPUAdapter,
+	messageData: ?*U8,
+	messageLen: USize,
+	userdata1: ?*ffi.CVoid,
+	userdata2: ?*ffi.CVoid,
+) {
+	OnRequestAdapterCallback(
+		status,
+		adapter,
+		WGPUStringView{ data: messageData; length: messageLen },
+		userdata1,
+		userdata2,
+	)
+}
+
+@When(BuildTarget.ARCH == .AArch64)
+@NoGC
+fun OnRequestDeviceCallbackArm64(
+	status: WGPURequestDeviceStatus,
+	device: WGPUDevice,
+	messageData: ?*U8,
+	messageLen: USize,
+	userdata1: ?*ffi.CVoid,
+	userdata2: ?*ffi.CVoid,
+) {
+	OnRequestDeviceCallback(
+		status,
+		device,
+		WGPUStringView{ data: messageData; length: messageLen },
+		userdata1,
+		userdata2,
+	)
+}
+
+@When(BuildTarget.ARCH == .AArch64)
+fun RequestAdapterCallbackPtr() -> WGPURequestAdapterCallback {
+	// SAFETY: OnRequestAdapterCallbackArm64 has the exact AAPCS64 register ABI of WGPURequestAdapterCallback.
+	.Some(ffi.CFunc.Of(OnRequestAdapterCallbackArm64) as *ffi.CVoid as ffi.CFunc[(WGPURequestAdapterStatus, WGPUAdapter, WGPUStringView, ?*ffi.CVoid, ?*ffi.CVoid) -> Unit])
+}
+
+@When(BuildTarget.ARCH != .AArch64)
+fun RequestAdapterCallbackPtr() -> WGPURequestAdapterCallback {
+	.Some(ffi.CFunc.Of(OnRequestAdapterCallback))
+}
+
+@When(BuildTarget.ARCH == .AArch64)
+fun RequestDeviceCallbackPtr() -> WGPURequestDeviceCallback {
+	// SAFETY: OnRequestDeviceCallbackArm64 has the exact AAPCS64 register ABI of WGPURequestDeviceCallback.
+	.Some(ffi.CFunc.Of(OnRequestDeviceCallbackArm64) as *ffi.CVoid as ffi.CFunc[(WGPURequestDeviceStatus, WGPUDevice, WGPUStringView, ?*ffi.CVoid, ?*ffi.CVoid) -> Unit])
+}
+
+@When(BuildTarget.ARCH != .AArch64)
+fun RequestDeviceCallbackPtr() -> WGPURequestDeviceCallback {
+	.Some(ffi.CFunc.Of(OnRequestDeviceCallback))
+}
+
 // --- Instance ---
 
 struct InstanceState {
@@ -489,7 +553,7 @@ def Instance {
 		let cbInfo = WGPURequestAdapterCallbackInfo{
 			nextInChain: .None
 			mode: WGPUCallbackMode_AllowProcessEvents
-			callback: .Some(ffi.CFunc.Of(OnRequestAdapterCallback))
+			callback: RequestAdapterCallbackPtr()
 			userdata1: .Some(state as *ffi.CVoid)
 			userdata2: .None
 		}
@@ -669,7 +733,7 @@ def Adapter {
 		let cbInfo = WGPURequestDeviceCallbackInfo{
 			nextInChain: .None
 			mode: WGPUCallbackMode_AllowProcessEvents
-			callback: .Some(ffi.CFunc.Of(OnRequestDeviceCallback))
+			callback: RequestDeviceCallbackPtr()
 			userdata1: .Some(state as *ffi.CVoid)
 			userdata2: .None
 		}
