@@ -1,0 +1,269 @@
+//! WebGPU `Api` wrapper methods part D (split from `raw.lin`).
+
+def Api {
+	pub fun wgpuRenderPassEncoderRelease(self, renderPassEncoder: WGPURenderPassEncoder) {
+		let f = self.wgpuRenderPassEncoderRelease
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(renderPassEncoder)
+	}
+
+	pub fun wgpuRenderPipelineGetBindGroupLayout(
+		self,
+		renderPipeline: WGPURenderPipeline,
+		groupIndex: U32,
+	) -> WGPUBindGroupLayout {
+		let f = self.wgpuRenderPipelineGetBindGroupLayout
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(renderPipeline, groupIndex)
+	}
+
+	pub fun wgpuRenderPipelineSetLabel(self, renderPipeline: WGPURenderPipeline, label: WGPUStringView) {
+		let f = self.wgpuRenderPipelineSetLabel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(renderPipeline, label)
+	}
+
+	pub fun wgpuRenderPipelineAddRef(self, renderPipeline: WGPURenderPipeline) {
+		let f = self.wgpuRenderPipelineAddRef
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(renderPipeline)
+	}
+
+	pub fun wgpuRenderPipelineRelease(self, renderPipeline: WGPURenderPipeline) {
+		let f = self.wgpuRenderPipelineRelease
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(renderPipeline)
+	}
+
+	pub fun wgpuSamplerSetLabel(self, sampler: WGPUSampler, label: WGPUStringView) {
+		let f = self.wgpuSamplerSetLabel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(sampler, label)
+	}
+
+	pub fun wgpuSamplerAddRef(self, sampler: WGPUSampler) {
+		let f = self.wgpuSamplerAddRef
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(sampler)
+	}
+
+	pub fun wgpuSamplerRelease(self, sampler: WGPUSampler) {
+		let f = self.wgpuSamplerRelease
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(sampler)
+	}
+
+	pub fun wgpuShaderModuleGetCompilationInfo(
+		self,
+		shaderModule: WGPUShaderModule,
+		callbackInfo: WGPUCompilationInfoCallbackInfo,
+	) -> WGPUFuture {
+		let f = self.wgpuShaderModuleGetCompilationInfo
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(shaderModule, callbackInfo)
+	}
+
+	pub fun wgpuShaderModuleSetLabel(self, shaderModule: WGPUShaderModule, label: WGPUStringView) {
+		let f = self.wgpuShaderModuleSetLabel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(shaderModule, label)
+	}
+
+	pub fun wgpuShaderModuleAddRef(self, shaderModule: WGPUShaderModule) {
+		let f = self.wgpuShaderModuleAddRef
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(shaderModule)
+	}
+
+	pub fun wgpuShaderModuleRelease(self, shaderModule: WGPUShaderModule) {
+		let f = self.wgpuShaderModuleRelease
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(shaderModule)
+	}
+
+	pub fun wgpuSupportedFeaturesFreeMembers(self, supportedFeatures: WGPUSupportedFeatures) {
+		let f = self.wgpuSupportedFeaturesFreeMembers
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(supportedFeatures)
+	}
+
+	pub fun wgpuSupportedInstanceFeaturesFreeMembers(self, supportedInstanceFeatures: WGPUSupportedInstanceFeatures) {
+		let f = self.wgpuSupportedInstanceFeaturesFreeMembers
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(supportedInstanceFeatures)
+	}
+
+	pub fun wgpuSupportedWGSLLanguageFeaturesFreeMembers(
+		self,
+		supportedWGSLLanguageFeatures: WGPUSupportedWGSLLanguageFeatures,
+	) {
+		let f = self.wgpuSupportedWGSLLanguageFeaturesFreeMembers
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(supportedWGSLLanguageFeatures)
+	}
+
+	pub fun wgpuSurfaceConfigure(self, surface: WGPUSurface, config: ?*WGPUSurfaceConfiguration) {
+		let f = self.wgpuSurfaceConfigure
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface, config)
+	}
+
+	pub fun wgpuSurfaceGetCapabilities(
+		self,
+		surface: WGPUSurface,
+		adapter: WGPUAdapter,
+		capabilities: ?*WGPUSurfaceCapabilities,
+	) -> WGPUStatus {
+		let f = self.wgpuSurfaceGetCapabilities
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface, adapter, capabilities)
+	}
+
+	pub fun wgpuSurfaceGetCurrentTexture(self, surface: WGPUSurface, surfaceTexture: ?*WGPUSurfaceTexture) {
+		let f = self.wgpuSurfaceGetCurrentTexture
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface, surfaceTexture)
+	}
+
+	pub fun wgpuSurfacePresent(self, surface: WGPUSurface) -> WGPUStatus {
+		let f = self.wgpuSurfacePresent
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface)
+	}
+
+	pub fun wgpuSurfaceSetLabel(self, surface: WGPUSurface, label: WGPUStringView) {
+		let f = self.wgpuSurfaceSetLabel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface, label)
+	}
+
+	pub fun wgpuSurfaceUnconfigure(self, surface: WGPUSurface) {
+		let f = self.wgpuSurfaceUnconfigure
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface)
+	}
+
+	pub fun wgpuSurfaceAddRef(self, surface: WGPUSurface) {
+		let f = self.wgpuSurfaceAddRef
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface)
+	}
+
+	pub fun wgpuSurfaceRelease(self, surface: WGPUSurface) {
+		let f = self.wgpuSurfaceRelease
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surface)
+	}
+
+	pub fun wgpuSurfaceCapabilitiesFreeMembers(self, surfaceCapabilities: WGPUSurfaceCapabilities) {
+		let f = self.wgpuSurfaceCapabilitiesFreeMembers
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(surfaceCapabilities)
+	}
+
+	pub fun wgpuTextureCreateView(
+		self,
+		texture: WGPUTexture,
+		descriptor: ?*WGPUTextureViewDescriptor,
+	) -> WGPUTextureView {
+		let f = self.wgpuTextureCreateView
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture, descriptor)
+	}
+
+	pub fun wgpuTextureDestroy(self, texture: WGPUTexture) {
+		let f = self.wgpuTextureDestroy
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetDepthOrArrayLayers(self, texture: WGPUTexture) -> U32 {
+		let f = self.wgpuTextureGetDepthOrArrayLayers
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetDimension(self, texture: WGPUTexture) -> WGPUTextureDimension {
+		let f = self.wgpuTextureGetDimension
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetFormat(self, texture: WGPUTexture) -> WGPUTextureFormat {
+		let f = self.wgpuTextureGetFormat
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetHeight(self, texture: WGPUTexture) -> U32 {
+		let f = self.wgpuTextureGetHeight
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetMipLevelCount(self, texture: WGPUTexture) -> U32 {
+		let f = self.wgpuTextureGetMipLevelCount
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetSampleCount(self, texture: WGPUTexture) -> U32 {
+		let f = self.wgpuTextureGetSampleCount
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetTextureBindingViewDimension(self, texture: WGPUTexture) -> WGPUTextureViewDimension {
+		let f = self.wgpuTextureGetTextureBindingViewDimension
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetUsage(self, texture: WGPUTexture) -> WGPUTextureUsage {
+		let f = self.wgpuTextureGetUsage
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureGetWidth(self, texture: WGPUTexture) -> U32 {
+		let f = self.wgpuTextureGetWidth
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureSetLabel(self, texture: WGPUTexture, label: WGPUStringView) {
+		let f = self.wgpuTextureSetLabel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture, label)
+	}
+
+	pub fun wgpuTextureAddRef(self, texture: WGPUTexture) {
+		let f = self.wgpuTextureAddRef
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureRelease(self, texture: WGPUTexture) {
+		let f = self.wgpuTextureRelease
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(texture)
+	}
+
+	pub fun wgpuTextureViewSetLabel(self, textureView: WGPUTextureView, label: WGPUStringView) {
+		let f = self.wgpuTextureViewSetLabel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(textureView, label)
+	}
+
+	pub fun wgpuTextureViewAddRef(self, textureView: WGPUTextureView) {
+		let f = self.wgpuTextureViewAddRef
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(textureView)
+	}
+
+	pub fun wgpuTextureViewRelease(self, textureView: WGPUTextureView) {
+		let f = self.wgpuTextureViewRelease
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(textureView)
+	}
+}

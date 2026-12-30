@@ -1,0 +1,456 @@
+//! WebGPU high-level `Instance`, `Adapter`, and `Device` wrappers.
+
+import core.ffi
+import core.alloc
+import std.ffi as sffi
+import core.atomic
+
+struct InstanceState {
+	api: ^Api
+	raw: WGPUInstance
+}
+
+/// Top-level WebGPU instance handle. Release with `defer inst.Release()`.
+pub struct Instance {
+	state: ^InstanceState
+}
+
+def Instance {
+	/// Creates a WebGPU instance using the default `wgpu_native` shared library resolution.
+	pub fun Create() -> Instance ! WgpuError {
+		Instance.CreateWithLibrary("")
+	}
+
+	/// Creates a WebGPU instance using an explicit `wgpu_native` library path (or default if empty).
+
+	pub fun CreateWithLibrary(libPath: String) -> Instance ! WgpuError {
+		let api = try LoadWgpuApi(libPath)
+		let desc = WGPUInstanceDescriptor{
+			nextInChain: .None
+			requiredFeatureCount: 0
+			requiredFeatures: .None
+			requiredLimits: .None
+		}
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		let raw = api.wgpuCreateInstance(.Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Instance{ state: box InstanceState{ api: api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuCreateInstance returned null"))
+		}
+	}
+
+	/// Returns `true` if this instance has not been released.
+
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUInstance` handle.
+
+	pub fun Raw(self) -> WGPUInstance {
+		self.state.raw
+	}
+
+	/// Processes pending asynchronous WebGPU events on this instance.
+
+	pub fun ProcessEvents(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuInstanceProcessEvents(self.state.raw)
+		}
+	}
+
+	/// Requests a GPU adapter matching `options`.
+	pub fun RequestAdapter(self, options: WGPURequestAdapterOptions) -> Adapter ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		// SAFETY: allocates raw heap storage for validated element count; initialized and freed by this owner.
+		let state = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_CREATION_FAILED, "failed to allocate adapter request state"))
+		}
+		// SAFETY: state was just allocated by alloc.TryAlloc[AdapterRequestState](1) and is exclusively owned before registering the callback.
+		unsafe {
+			state[0].done = atomic.U32.New(REQUEST_DONE_PENDING)
+		}
+		let cbInfo = WGPURequestAdapterCallbackInfo{
+			nextInChain: .None
+			mode: WGPUCallbackMode_AllowProcessEvents
+			callback: RequestAdapterCallbackPtr()
+			userdata1: .Some(state as *ffi.CVoid)
+			userdata2: .None
+		}
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		_ = self.state.api.wgpuInstanceRequestAdapter(self.state.raw, .Some(unsafe &options), cbInfo)
+
+		var polls: I32 = 0
+		// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+		for unsafe state[0].done.Load() == REQUEST_DONE_PENDING && polls < REQUEST_POLL_LIMIT {
+			self.state.api.wgpuInstanceProcessEvents(self.state.raw)
+			if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+				PollYieldMillis(1)
+			}
+			polls += 1
+		}
+
+		// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+		if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+			if unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_ABANDONED) {
+				// Callback will free stateBuf when it eventually runs; avoid use-after-free.
+				return .Err(WgpuError.New(ERR_ADAPTER_REQUEST_FAILED, "adapter request did not complete"))
+			}
+		}
+
+		// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+		let status = unsafe state[0].status
+		let adapter = unsafe state[0].adapter
+		let msgLen = unsafe state[0].messageLen as I64
+		// SAFETY: pointer and validated byte length refer to a live buffer owned by the native library.
+		let msg = if msgLen > 0 {
+			unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[AdapterRequestState]("message") as USize, msgLen)
+		} else {
+			""
+		}
+		// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+		unsafe alloc.Free(state)
+
+		if status != WGPURequestAdapterStatus_Success {
+			let detail = if msg != "" {
+				msg
+			} else {
+				RequestAdapterStatusName(status)
+			}
+			return .Err(WgpuError.FromStatus(ERR_ADAPTER_REQUEST_FAILED, status, detail))
+		}
+		match adapter {
+			.Some(_) => .Ok(Adapter{
+				state: box AdapterState{ api: self.state.api; instance: self; raw: adapter }
+			})
+			.None => .Err(WgpuError.New(ERR_ADAPTER_REQUEST_FAILED, "adapter request succeeded with null adapter"))
+		}
+	}
+
+	/// Requests a default high-performance GPU adapter.
+
+	pub fun RequestDefaultAdapter(self) -> Adapter ! WgpuError {
+		let opts = DefaultRequestAdapterOptions(WGPUPowerPreference_HighPerformance, WGPUBackendType_Undefined, false)
+		self.RequestAdapter(opts)
+	}
+
+	/// Releases the underlying `WGPUInstance`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuInstanceRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Adapter ---
+
+struct AdapterState {
+	api: ^Api
+	instance: Instance
+	raw: WGPUAdapter
+}
+
+/// Physical GPU adapter handle. Release with `defer adapter.Release()`.
+pub struct Adapter {
+	state: ^AdapterState
+}
+
+def Adapter {
+	/// Returns `true` if this adapter has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUAdapter` handle.
+
+	pub fun Raw(self) -> WGPUAdapter {
+		self.state.raw
+	}
+
+	/// Queries hardware and driver metadata for this adapter.
+
+	pub fun GetInfo(self) -> AdapterInfo ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "adapter has been released"))
+		}
+		// SAFETY: allocates raw heap storage for validated element count; initialized and freed by this owner.
+		let infoPtr = match unsafe alloc.TryAlloc[WGPUAdapterInfo](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate adapter info buffer"))
+		}
+		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(infoPtr)
+		}
+		let status = self.state.api.wgpuAdapterGetInfo(self.state.raw, .Some(infoPtr))
+		if status != WGPUStatus_Success {
+			return .Err(WgpuError.FromStatus(ERR_OPERATION_FAILED, status, "wgpuAdapterGetInfo failed"))
+		}
+		// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+		let rawInfo = unsafe infoPtr[0]
+		let out = AdapterInfo{
+			vendor: StringViewToString(rawInfo.vendor)
+			architecture: StringViewToString(rawInfo.architecture)
+			device: StringViewToString(rawInfo.device)
+			description: StringViewToString(rawInfo.description)
+			backendType: rawInfo.backendType
+			adapterType: rawInfo.adapterType
+			vendorID: rawInfo.vendorID
+			deviceID: rawInfo.deviceID
+		}
+		self.state.api.wgpuAdapterInfoFreeMembers(rawInfo)
+		.Ok(out)
+	}
+
+	/// Requests a logical `Device` from this adapter.
+	pub fun RequestDevice(self, label: String) -> Device ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "adapter has been released"))
+		}
+		if !self.state.instance.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "owning instance has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+
+		// SAFETY: allocates raw heap storage for validated element count; initialized and freed by this owner.
+		let state = match unsafe alloc.TryAlloc[DeviceRequestState](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_CREATION_FAILED, "failed to allocate device request state"))
+		}
+		// SAFETY: state was just allocated by alloc.TryAlloc[DeviceRequestState](1) and is exclusively owned before registering the callback.
+		unsafe {
+			state[0].done = atomic.U32.New(REQUEST_DONE_PENDING)
+		}
+
+		let desc = WGPUDeviceDescriptor{
+			nextInChain: .None
+			label: labelView
+			requiredFeatureCount: 0
+			requiredFeatures: .None
+			requiredLimits: .None
+			defaultQueue: WGPUQueueDescriptor{ nextInChain: .None; label: EmptyStringView() }
+			deviceLostCallbackInfo: WGPUDeviceLostCallbackInfo{
+				nextInChain: .None
+				mode: WGPUCallbackMode_AllowSpontaneous
+				callback: .None
+				userdata1: .None
+				userdata2: .None
+			}
+			uncapturedErrorCallbackInfo: WGPUUncapturedErrorCallbackInfo{
+				nextInChain: .None
+				callback: .None
+				userdata1: .None
+				userdata2: .None
+			}
+		}
+
+		let cbInfo = WGPURequestDeviceCallbackInfo{
+			nextInChain: .None
+			mode: WGPUCallbackMode_AllowProcessEvents
+			callback: RequestDeviceCallbackPtr()
+			userdata1: .Some(state as *ffi.CVoid)
+			userdata2: .None
+		}
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		_ = self.state.api.wgpuAdapterRequestDevice(self.state.raw, .Some(unsafe &desc), cbInfo)
+
+		var polls: I32 = 0
+		// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+		for unsafe state[0].done.Load() == REQUEST_DONE_PENDING && polls < REQUEST_POLL_LIMIT {
+			self.state.instance.ProcessEvents()
+			if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+				PollYieldMillis(1)
+			}
+			polls += 1
+		}
+
+		// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+		if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+			if unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_ABANDONED) {
+				// Callback will free stateBuf when it eventually runs; avoid use-after-free.
+				return .Err(WgpuError.New(ERR_DEVICE_REQUEST_FAILED, "device request did not complete"))
+			}
+		}
+
+		// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+		let status = unsafe state[0].status
+		let device = unsafe state[0].device
+		let msgLen = unsafe state[0].messageLen as I64
+		// SAFETY: pointer and validated byte length refer to a live buffer owned by the native library.
+		let msg = if msgLen > 0 {
+			unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[DeviceRequestState]("message") as USize, msgLen)
+		} else {
+			""
+		}
+		// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+		unsafe alloc.Free(state)
+
+		if status != WGPURequestDeviceStatus_Success {
+			let detail = if msg != "" {
+				msg
+			} else {
+				RequestDeviceStatusName(status)
+			}
+			return .Err(WgpuError.FromStatus(ERR_DEVICE_REQUEST_FAILED, status, detail))
+		}
+		match device {
+			.Some(_) => .Ok(Device{ state: box DeviceState{ api: self.state.api; raw: device } })
+			.None => .Err(WgpuError.New(ERR_DEVICE_REQUEST_FAILED, "device request succeeded with null device"))
+		}
+	}
+
+	/// Releases the underlying `WGPUAdapter`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuAdapterRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Device ---
+
+struct DeviceState {
+	api: ^Api
+	raw: WGPUDevice
+}
+
+/// Logical WebGPU device handle. Release with `defer device.Release()`.
+pub struct Device {
+	state: ^DeviceState
+}
+
+def Device {
+	/// Returns `true` if this device has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUDevice` handle.
+
+	pub fun Raw(self) -> WGPUDevice {
+		self.state.raw
+	}
+
+	/// Retrieves the default command submission `Queue` for this device.
+
+	pub fun GetQueue(self) -> Queue ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		let raw = self.state.api.wgpuDeviceGetQueue(self.state.raw)
+		match raw {
+			.Some(_) => .Ok(Queue{ state: box QueueState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceGetQueue returned null"))
+		}
+	}
+
+	/// Creates a GPU `Buffer` with the specified label, byte size, usage bitmask, and initial mapping state.
+
+	pub fun CreateBuffer(
+		self,
+		label: String,
+		size: U64,
+		usage: WGPUBufferUsage,
+		mappedAtCreation: Bool,
+	) -> Buffer ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		if usage == WGPUBufferUsage_None {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "buffer usage must not be WGPUBufferUsage_None"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = MakeBufferDescriptor(labelView, size, usage, mappedAtCreation)
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		let raw = self.state.api.wgpuDeviceCreateBuffer(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Buffer{ state: box BufferState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateBuffer returned null"))
+		}
+	}
+
+	/// Compiles a WGSL shader source string into a `ShaderModule`.
+
+	pub fun CreateShaderModuleWGSL(self, label: String, wgslCode: String) -> ShaderModule ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		if wgslCode == "" {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "WGSL shader source must not be empty"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let codeView = AllocStringView(wgslCode)
+		defer FreeStringView(codeView)
+
+		let wgslSource = WGPUShaderSourceWGSL{
+			chain: WGPUChainedStruct{ next: .None; sType: WGPUSType_ShaderSourceWGSL }
+			code: codeView
+		}
+		// SAFETY: wgslSource lives on this stack frame for the duration of the synchronous FFI call.
+		let desc = WGPUShaderModuleDescriptor{
+			nextInChain: .Some((unsafe &wgslSource) as *WGPUChainedStruct)
+			label: labelView
+		}
+		// SAFETY: desc lives on this stack frame for the duration of the synchronous FFI call.
+		let raw = self.state.api.wgpuDeviceCreateShaderModule(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(ShaderModule{ state: box ShaderModuleState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateShaderModule returned null"))
+		}
+	}
+
+	/// Creates a `CommandEncoder` for recording GPU commands.
+
+	pub fun CreateCommandEncoder(self, label: String) -> CommandEncoder ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = WGPUCommandEncoderDescriptor{ nextInChain: .None; label: labelView }
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		let raw = self.state.api.wgpuDeviceCreateCommandEncoder(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(CommandEncoder{ state: box CommandEncoderState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateCommandEncoder returned null"))
+		}
+	}
+
+	/// Explicitly destroys the device before releasing its handle.
+
+	pub fun Destroy(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuDeviceDestroy(self.state.raw)
+		}
+	}
+
+	/// Releases the underlying `WGPUDevice`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuDeviceRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Queue ---

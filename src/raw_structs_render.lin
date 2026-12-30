@@ -1,0 +1,379 @@
+//! WebGPU render, pipeline, and callback descriptors (split from `raw.lin`).
+
+import core.ffi
+
+@ReprC
+pub struct WGPUBindGroupLayoutEntry {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub binding: U32
+	pub visibility: WGPUShaderStage
+	pub bindingArraySize: U32
+	pub buffer: WGPUBufferBindingLayout
+	pub sampler: WGPUSamplerBindingLayout
+	pub texture: WGPUTextureBindingLayout
+	pub storageTexture: WGPUStorageTextureBindingLayout
+}
+
+@ReprC
+pub struct WGPUBlendState {
+	pub color: WGPUBlendComponent
+	pub alpha: WGPUBlendComponent
+}
+
+@ReprC
+pub struct WGPUCompilationInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub messageCount: USize
+	pub messages: ?*WGPUCompilationMessage
+}
+
+@ReprC
+pub struct WGPUComputePassDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub timestampWrites: ?*WGPUPassTimestampWrites
+}
+
+@ReprC
+pub struct WGPUComputeState {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub module: WGPUShaderModule
+	pub entryPoint: WGPUStringView
+	pub constantCount: USize
+	pub constants: ?*WGPUConstantEntry
+}
+
+@ReprC
+pub struct WGPUDepthStencilState {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub format: WGPUTextureFormat
+	pub depthWriteEnabled: WGPUOptionalBool
+	pub depthCompare: WGPUCompareFunction
+	pub stencilFront: WGPUStencilFaceState
+	pub stencilBack: WGPUStencilFaceState
+	pub stencilReadMask: U32
+	pub stencilWriteMask: U32
+	pub depthBias: I32
+	pub depthBiasSlopeScale: F32
+	pub depthBiasClamp: F32
+}
+
+@ReprC
+pub struct WGPUFutureWaitInfo {
+	pub future: WGPUFuture
+	pub completed: WGPUBool
+}
+
+@ReprC
+pub struct WGPUInstanceDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub requiredFeatureCount: USize
+	pub requiredFeatures: ?*WGPUInstanceFeatureName
+	pub requiredLimits: ?*WGPUInstanceLimits
+}
+
+@ReprC
+pub struct WGPULimits {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub maxTextureDimension1D: U32
+	pub maxTextureDimension2D: U32
+	pub maxTextureDimension3D: U32
+	pub maxTextureArrayLayers: U32
+	pub maxBindGroups: U32
+	pub maxBindGroupsPlusVertexBuffers: U32
+	pub maxBindingsPerBindGroup: U32
+	pub maxDynamicUniformBuffersPerPipelineLayout: U32
+	pub maxDynamicStorageBuffersPerPipelineLayout: U32
+	pub maxSampledTexturesPerShaderStage: U32
+	pub maxSamplersPerShaderStage: U32
+	pub maxStorageBuffersPerShaderStage: U32
+	pub maxStorageTexturesPerShaderStage: U32
+	pub maxUniformBuffersPerShaderStage: U32
+	pub maxUniformBufferBindingSize: U64
+	pub maxStorageBufferBindingSize: U64
+	pub minUniformBufferOffsetAlignment: U32
+	pub minStorageBufferOffsetAlignment: U32
+	pub maxVertexBuffers: U32
+	pub maxBufferSize: U64
+	pub maxVertexAttributes: U32
+	pub maxVertexBufferArrayStride: U32
+	pub maxInterStageShaderVariables: U32
+	pub maxColorAttachments: U32
+	pub maxColorAttachmentBytesPerSample: U32
+	pub maxComputeWorkgroupStorageSize: U32
+	pub maxComputeInvocationsPerWorkgroup: U32
+	pub maxComputeWorkgroupSizeX: U32
+	pub maxComputeWorkgroupSizeY: U32
+	pub maxComputeWorkgroupSizeZ: U32
+	pub maxComputeWorkgroupsPerDimension: U32
+	pub maxImmediateSize: U32
+}
+
+@ReprC
+pub struct WGPURenderPassColorAttachment {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub view: WGPUTextureView
+	pub depthSlice: U32
+	pub resolveTarget: WGPUTextureView
+	pub loadOp: WGPULoadOp
+	pub storeOp: WGPUStoreOp
+	pub clearValue: WGPUColor
+}
+
+@ReprC
+pub struct WGPURequestAdapterOptions {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub featureLevel: WGPUFeatureLevel
+	pub powerPreference: WGPUPowerPreference
+	pub forceFallbackAdapter: WGPUBool
+	pub backendType: WGPUBackendType
+	pub compatibleSurface: WGPUSurface
+}
+
+@ReprC
+pub struct WGPUShaderModuleDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+}
+
+@ReprC
+pub struct WGPUSurfaceDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+}
+
+@ReprC
+pub struct WGPUTexelCopyBufferInfo {
+	pub layout: WGPUTexelCopyBufferLayout
+	pub buffer: WGPUBuffer
+}
+
+@ReprC
+pub struct WGPUTexelCopyTextureInfo {
+	pub texture: WGPUTexture
+	pub mipLevel: U32
+	pub origin: WGPUOrigin3D
+	pub aspect: WGPUTextureAspect
+}
+
+@ReprC
+pub struct WGPUTextureComponentSwizzleDescriptor {
+	pub chain: WGPUChainedStruct
+	pub swizzle: WGPUTextureComponentSwizzle
+}
+
+@ReprC
+pub struct WGPUTextureDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub usage: WGPUTextureUsage
+	pub dimension: WGPUTextureDimension
+	pub size: WGPUExtent3D
+	pub format: WGPUTextureFormat
+	pub mipLevelCount: U32
+	pub sampleCount: U32
+	pub viewFormatCount: USize
+	pub viewFormats: ?*WGPUTextureFormat
+}
+
+@ReprC
+pub struct WGPUVertexBufferLayout {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub stepMode: WGPUVertexStepMode
+	pub arrayStride: U64
+	pub attributeCount: USize
+	pub attributes: ?*WGPUVertexAttribute
+}
+
+@ReprC
+pub struct WGPUBindGroupDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub layout: WGPUBindGroupLayout
+	pub entryCount: USize
+	pub entries: ?*WGPUBindGroupEntry
+}
+
+@ReprC
+pub struct WGPUBindGroupLayoutDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub entryCount: USize
+	pub entries: ?*WGPUBindGroupLayoutEntry
+}
+
+@ReprC
+pub struct WGPUColorTargetState {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub format: WGPUTextureFormat
+	pub blend: ?*WGPUBlendState
+	pub writeMask: WGPUColorWriteMask
+}
+
+@ReprC
+pub struct WGPUComputePipelineDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub layout: WGPUPipelineLayout
+	pub compute: WGPUComputeState
+}
+
+@ReprC
+pub struct WGPUDeviceDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub requiredFeatureCount: USize
+	pub requiredFeatures: ?*WGPUFeatureName
+	pub requiredLimits: ?*WGPULimits
+	pub defaultQueue: WGPUQueueDescriptor
+	pub deviceLostCallbackInfo: WGPUDeviceLostCallbackInfo
+	pub uncapturedErrorCallbackInfo: WGPUUncapturedErrorCallbackInfo
+}
+
+@ReprC
+pub struct WGPURenderPassDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub colorAttachmentCount: USize
+	pub colorAttachments: ?*WGPURenderPassColorAttachment
+	pub depthStencilAttachment: ?*WGPURenderPassDepthStencilAttachment
+	pub occlusionQuerySet: WGPUQuerySet
+	pub timestampWrites: ?*WGPUPassTimestampWrites
+}
+
+@ReprC
+pub struct WGPUTextureViewDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub format: WGPUTextureFormat
+	pub dimension: WGPUTextureViewDimension
+	pub baseMipLevel: U32
+	pub mipLevelCount: U32
+	pub baseArrayLayer: U32
+	pub arrayLayerCount: U32
+	pub aspect: WGPUTextureAspect
+	pub usage: WGPUTextureUsage
+}
+
+@ReprC
+pub struct WGPUVertexState {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub module: WGPUShaderModule
+	pub entryPoint: WGPUStringView
+	pub constantCount: USize
+	pub constants: ?*WGPUConstantEntry
+	pub bufferCount: USize
+	pub buffers: ?*WGPUVertexBufferLayout
+}
+
+@ReprC
+pub struct WGPUFragmentState {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub module: WGPUShaderModule
+	pub entryPoint: WGPUStringView
+	pub constantCount: USize
+	pub constants: ?*WGPUConstantEntry
+	pub targetCount: USize
+	pub targets: ?*WGPUColorTargetState
+}
+
+@ReprC
+pub struct WGPURenderPipelineDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub layout: WGPUPipelineLayout
+	pub vertex: WGPUVertexState
+	pub primitive: WGPUPrimitiveState
+	pub depthStencil: ?*WGPUDepthStencilState
+	pub multisample: WGPUMultisampleState
+	pub fragment: ?*WGPUFragmentState
+}
+
+@ReprC
+pub struct WGPUBufferMapCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPUBufferMapCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUCompilationInfoCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPUCompilationInfoCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUCreateComputePipelineAsyncCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPUCreateComputePipelineAsyncCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUCreateRenderPipelineAsyncCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPUCreateRenderPipelineAsyncCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUDeviceLostCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPUDeviceLostCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUPopErrorScopeCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPUPopErrorScopeCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUQueueWorkDoneCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPUQueueWorkDoneCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPURequestAdapterCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPURequestAdapterCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPURequestDeviceCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub mode: WGPUCallbackMode
+	pub callback: WGPURequestDeviceCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUUncapturedErrorCallbackInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub callback: WGPUUncapturedErrorCallback
+	pub userdata1: ?*ffi.CVoid
+	pub userdata2: ?*ffi.CVoid
+}

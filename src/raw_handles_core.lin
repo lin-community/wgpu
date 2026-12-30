@@ -1,0 +1,467 @@
+//! WebGPU opaque handle types and core descriptors (split from `raw.lin`).
+
+import core.ffi
+
+@ReprC
+pub struct WGPUStringView {
+	pub data: ?*U8
+	pub length: USize
+}
+
+pub alias WGPUAdapterImpl = ffi.CVoid
+
+pub alias WGPUBindGroupImpl = ffi.CVoid
+
+pub alias WGPUBindGroupLayoutImpl = ffi.CVoid
+
+pub alias WGPUBufferImpl = ffi.CVoid
+
+pub alias WGPUCommandBufferImpl = ffi.CVoid
+
+pub alias WGPUCommandEncoderImpl = ffi.CVoid
+
+pub alias WGPUComputePassEncoderImpl = ffi.CVoid
+
+pub alias WGPUComputePipelineImpl = ffi.CVoid
+
+pub alias WGPUDeviceImpl = ffi.CVoid
+
+pub alias WGPUExternalTextureImpl = ffi.CVoid
+
+pub alias WGPUInstanceImpl = ffi.CVoid
+
+pub alias WGPUPipelineLayoutImpl = ffi.CVoid
+
+pub alias WGPUQuerySetImpl = ffi.CVoid
+
+pub alias WGPUQueueImpl = ffi.CVoid
+
+pub alias WGPURenderBundleImpl = ffi.CVoid
+
+pub alias WGPURenderBundleEncoderImpl = ffi.CVoid
+
+pub alias WGPURenderPassEncoderImpl = ffi.CVoid
+
+pub alias WGPURenderPipelineImpl = ffi.CVoid
+
+pub alias WGPUSamplerImpl = ffi.CVoid
+
+pub alias WGPUShaderModuleImpl = ffi.CVoid
+
+pub alias WGPUSurfaceImpl = ffi.CVoid
+
+pub alias WGPUTextureImpl = ffi.CVoid
+
+pub alias WGPUTextureViewImpl = ffi.CVoid
+
+@ReprC
+pub struct WGPUAdapterInfo {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub vendor: WGPUStringView
+	pub architecture: WGPUStringView
+	pub device: WGPUStringView
+	pub description: WGPUStringView
+	pub backendType: WGPUBackendType
+	pub adapterType: WGPUAdapterType
+	pub vendorID: U32
+	pub deviceID: U32
+	pub subgroupMinSize: U32
+	pub subgroupMaxSize: U32
+}
+
+@ReprC
+pub struct WGPUBlendComponent {
+	pub operation: WGPUBlendOperation
+	pub srcFactor: WGPUBlendFactor
+	pub dstFactor: WGPUBlendFactor
+}
+
+@ReprC
+pub struct WGPUBufferBindingLayout {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub type_: WGPUBufferBindingType
+	pub hasDynamicOffset: WGPUBool
+	pub minBindingSize: U64
+}
+
+@ReprC
+pub struct WGPUBufferDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub usage: WGPUBufferUsage
+	pub size: U64
+	pub mappedAtCreation: WGPUBool
+}
+
+@ReprC
+pub struct WGPUColor {
+	pub r: F64
+	pub g: F64
+	pub b: F64
+	pub a: F64
+}
+
+@ReprC
+pub struct WGPUCommandBufferDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+}
+
+@ReprC
+pub struct WGPUCommandEncoderDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+}
+
+@ReprC
+pub struct WGPUCompatibilityModeLimits {
+	pub chain: WGPUChainedStruct
+	pub maxStorageBuffersInVertexStage: U32
+	pub maxStorageTexturesInVertexStage: U32
+	pub maxStorageBuffersInFragmentStage: U32
+	pub maxStorageTexturesInFragmentStage: U32
+}
+
+@ReprC
+pub struct WGPUCompilationMessage {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub message: WGPUStringView
+	pub type_: WGPUCompilationMessageType
+	pub lineNum: U64
+	pub linePos: U64
+	pub offset: U64
+	pub length: U64
+}
+
+@ReprC
+pub struct WGPUConstantEntry {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub key: WGPUStringView
+	pub value: F64
+}
+
+@ReprC
+pub struct WGPUExtent3D {
+	pub width: U32
+	pub height: U32
+	pub depthOrArrayLayers: U32
+}
+
+@ReprC
+pub struct WGPUExternalTextureBindingEntry {
+	pub chain: WGPUChainedStruct
+	pub externalTexture: WGPUExternalTexture
+}
+
+@ReprC
+pub struct WGPUExternalTextureBindingLayout {
+	pub chain: WGPUChainedStruct
+}
+
+@ReprC
+pub struct WGPUFuture {
+	pub id: U64
+}
+
+@ReprC
+pub struct WGPUInstanceLimits {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub timedWaitAnyMaxCount: USize
+}
+
+@ReprC
+pub struct WGPUMultisampleState {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub count: U32
+	pub mask: U32
+	pub alphaToCoverageEnabled: WGPUBool
+}
+
+@ReprC
+pub struct WGPUOrigin3D {
+	pub x: U32
+	pub y: U32
+	pub z: U32
+}
+
+@ReprC
+pub struct WGPUPassTimestampWrites {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub querySet: WGPUQuerySet
+	pub beginningOfPassWriteIndex: U32
+	pub endOfPassWriteIndex: U32
+}
+
+@ReprC
+pub struct WGPUPipelineLayoutDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub bindGroupLayoutCount: USize
+	pub bindGroupLayouts: ?*WGPUBindGroupLayout
+	pub immediateSize: U32
+}
+
+@ReprC
+pub struct WGPUPrimitiveState {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub topology: WGPUPrimitiveTopology
+	pub stripIndexFormat: WGPUIndexFormat
+	pub frontFace: WGPUFrontFace
+	pub cullMode: WGPUCullMode
+	pub unclippedDepth: WGPUBool
+}
+
+@ReprC
+pub struct WGPUQuerySetDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub type_: WGPUQueryType
+	pub count: U32
+}
+
+@ReprC
+pub struct WGPUQueueDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+}
+
+@ReprC
+pub struct WGPURenderBundleDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+}
+
+@ReprC
+pub struct WGPURenderBundleEncoderDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub colorFormatCount: USize
+	pub colorFormats: ?*WGPUTextureFormat
+	pub depthStencilFormat: WGPUTextureFormat
+	pub sampleCount: U32
+	pub depthReadOnly: WGPUBool
+	pub stencilReadOnly: WGPUBool
+}
+
+@ReprC
+pub struct WGPURenderPassDepthStencilAttachment {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub view: WGPUTextureView
+	pub depthLoadOp: WGPULoadOp
+	pub depthStoreOp: WGPUStoreOp
+	pub depthClearValue: F32
+	pub depthReadOnly: WGPUBool
+	pub stencilLoadOp: WGPULoadOp
+	pub stencilStoreOp: WGPUStoreOp
+	pub stencilClearValue: U32
+	pub stencilReadOnly: WGPUBool
+}
+
+@ReprC
+pub struct WGPURenderPassMaxDrawCount {
+	pub chain: WGPUChainedStruct
+	pub maxDrawCount: U64
+}
+
+@ReprC
+pub struct WGPURequestAdapterWebXROptions {
+	pub chain: WGPUChainedStruct
+	pub xrCompatible: WGPUBool
+}
+
+@ReprC
+pub struct WGPUSamplerBindingLayout {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub type_: WGPUSamplerBindingType
+}
+
+@ReprC
+pub struct WGPUSamplerDescriptor {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub label: WGPUStringView
+	pub addressModeU: WGPUAddressMode
+	pub addressModeV: WGPUAddressMode
+	pub addressModeW: WGPUAddressMode
+	pub magFilter: WGPUFilterMode
+	pub minFilter: WGPUFilterMode
+	pub mipmapFilter: WGPUMipmapFilterMode
+	pub lodMinClamp: F32
+	pub lodMaxClamp: F32
+	pub compare: WGPUCompareFunction
+	pub maxAnisotropy: U16
+}
+
+@ReprC
+pub struct WGPUShaderSourceSPIRV {
+	pub chain: WGPUChainedStruct
+	pub codeSize: U32
+	pub code: ?*U32
+}
+
+@ReprC
+pub struct WGPUShaderSourceWGSL {
+	pub chain: WGPUChainedStruct
+	pub code: WGPUStringView
+}
+
+@ReprC
+pub struct WGPUStencilFaceState {
+	pub compare: WGPUCompareFunction
+	pub failOp: WGPUStencilOperation
+	pub depthFailOp: WGPUStencilOperation
+	pub passOp: WGPUStencilOperation
+}
+
+@ReprC
+pub struct WGPUStorageTextureBindingLayout {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub access: WGPUStorageTextureAccess
+	pub format: WGPUTextureFormat
+	pub viewDimension: WGPUTextureViewDimension
+}
+
+@ReprC
+pub struct WGPUSupportedFeatures {
+	pub featureCount: USize
+	pub features: ?*WGPUFeatureName
+}
+
+@ReprC
+pub struct WGPUSupportedInstanceFeatures {
+	pub featureCount: USize
+	pub features: ?*WGPUInstanceFeatureName
+}
+
+@ReprC
+pub struct WGPUSupportedWGSLLanguageFeatures {
+	pub featureCount: USize
+	pub features: ?*WGPUWGSLLanguageFeatureName
+}
+
+@ReprC
+pub struct WGPUSurfaceCapabilities {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub usages: WGPUTextureUsage
+	pub formatCount: USize
+	pub formats: ?*WGPUTextureFormat
+	pub presentModeCount: USize
+	pub presentModes: ?*WGPUPresentMode
+	pub alphaModeCount: USize
+	pub alphaModes: ?*WGPUCompositeAlphaMode
+}
+
+@ReprC
+pub struct WGPUSurfaceColorManagement {
+	pub chain: WGPUChainedStruct
+	pub colorSpace: WGPUPredefinedColorSpace
+	pub toneMappingMode: WGPUToneMappingMode
+}
+
+@ReprC
+pub struct WGPUSurfaceConfiguration {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub device: WGPUDevice
+	pub format: WGPUTextureFormat
+	pub usage: WGPUTextureUsage
+	pub width: U32
+	pub height: U32
+	pub viewFormatCount: USize
+	pub viewFormats: ?*WGPUTextureFormat
+	pub alphaMode: WGPUCompositeAlphaMode
+	pub presentMode: WGPUPresentMode
+}
+
+@ReprC
+pub struct WGPUSurfaceSourceAndroidNativeWindow {
+	pub chain: WGPUChainedStruct
+	pub window: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUSurfaceSourceMetalLayer {
+	pub chain: WGPUChainedStruct
+	pub layer: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUSurfaceSourceWaylandSurface {
+	pub chain: WGPUChainedStruct
+	pub display: ?*ffi.CVoid
+	pub surface: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUSurfaceSourceWindowsHWND {
+	pub chain: WGPUChainedStruct
+	pub hinstance: ?*ffi.CVoid
+	pub hwnd: ?*ffi.CVoid
+}
+
+@ReprC
+pub struct WGPUSurfaceSourceXCBWindow {
+	pub chain: WGPUChainedStruct
+	pub connection: ?*ffi.CVoid
+	pub window: U32
+}
+
+@ReprC
+pub struct WGPUSurfaceSourceXlibWindow {
+	pub chain: WGPUChainedStruct
+	pub display: ?*ffi.CVoid
+	pub window: U64
+}
+
+@ReprC
+pub struct WGPUSurfaceTexture {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub texture: WGPUTexture
+	pub status: WGPUSurfaceGetCurrentTextureStatus
+}
+
+@ReprC
+pub struct WGPUTexelCopyBufferLayout {
+	pub offset: U64
+	pub bytesPerRow: U32
+	pub rowsPerImage: U32
+}
+
+@ReprC
+pub struct WGPUTextureBindingLayout {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub sampleType: WGPUTextureSampleType
+	pub viewDimension: WGPUTextureViewDimension
+	pub multisampled: WGPUBool
+}
+
+@ReprC
+pub struct WGPUTextureBindingViewDimension {
+	pub chain: WGPUChainedStruct
+	pub textureBindingViewDimension: WGPUTextureViewDimension
+}
+
+@ReprC
+pub struct WGPUTextureComponentSwizzle {
+	pub r: WGPUComponentSwizzle
+	pub g: WGPUComponentSwizzle
+	pub b: WGPUComponentSwizzle
+	pub a: WGPUComponentSwizzle
+}
+
+@ReprC
+pub struct WGPUVertexAttribute {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub format: WGPUVertexFormat
+	pub offset: U64
+	pub shaderLocation: U32
+}
+
+@ReprC
+pub struct WGPUBindGroupEntry {
+	pub nextInChain: ?*WGPUChainedStruct
+	pub binding: U32
+	pub buffer: WGPUBuffer
+	pub offset: U64
+	pub size: U64
+	pub sampler: WGPUSampler
+	pub textureView: WGPUTextureView
+}

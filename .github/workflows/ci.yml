@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  LIN_VERSION: "0.22.0-rc.1"
+  LIN_VERSION: "0.22.0-rc.2"
 
 jobs:
   check:
@@ -67,6 +67,30 @@ jobs:
       - name: Race tests
         if: runner.os == 'Linux'
         run: lin test --no-cache --race .
+
+      - name: Hard <=600L file-size gate
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          MAX_LINES = 600
+          bad = []
+          for p in sorted(pathlib.Path(".").rglob("*.lin")):
+              parts = p.relative_to(".").parts
+              if ".lin" in parts or ".git" in parts:
+                  continue
+              rel = p.relative_to(".").as_posix()
+              n = len(p.read_text(encoding="utf-8").splitlines())
+              if n > MAX_LINES:
+                  bad.append(f"{rel}: {n} > {MAX_LINES}")
+          if bad:
+              print("ERROR: .lin file exceeds hard 600L limit:")
+              for b in bad:
+                  print(" ", b)
+              sys.exit(1)
+          print(f"Hard <= {MAX_LINES}L file-size gate passed.")
+          PY
 
   check-macos-manual:
     name: Check (macos-latest, manual)

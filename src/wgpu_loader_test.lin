@@ -1,0 +1,323 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.os
+import std.testing
+
+@Test
+fun TestLibraryResolutionAndMissingLibraryGracefulError(t: ^testing.Test) {
+	// Explicit non-empty overridePath is exact: no env/default candidates are appended.
+	let winExplicit = ResolveLibraryCandidates(#"C:\custom\wgpu_native.dll"#, "libwgpu_native.dll", "windows")
+	t.Equal(winExplicit.Len(), 1)
+	t.Equal(winExplicit[0], #"C:\custom\wgpu_native.dll"#)
+
+	// Empty overridePath keeps env candidate followed by platform defaults.
+	let winEnv = ResolveLibraryCandidates("", "custom_override.dll", "windows")
+	t.Equal(winEnv.Len(), 3)
+	t.Equal(winEnv[0], "custom_override.dll")
+	t.Equal(winEnv[1], "wgpu_native.dll")
+	t.Equal(winEnv[2], "libwgpu_native.dll")
+
+	let mac = ResolveLibraryCandidates("", "/custom/libwgpu_native.dylib", "macos")
+	t.Assert(mac.Len() >= 2)
+	t.Equal(mac[0], "/custom/libwgpu_native.dylib")
+	t.Equal(mac[1], "libwgpu_native.dylib")
+
+	let linux = ResolveLibraryCandidates("", "", "linux")
+	t.Assert(linux.Len() >= 2)
+	t.Equal(linux[0], "libwgpu_native.so")
+
+	let cands = CandidateLibraryPaths("custom_override_wgpu.dll")
+	t.Equal(cands.Len(), 1)
+	t.Equal(cands[0], "custom_override_wgpu.dll")
+
+	// Missing explicit library path must return a structured ERR_LIBRARY_NOT_FOUND error.
+	match Instance.CreateWithLibrary("nonexistent_wgpu_native_xyz_999.dll") {
+		.Ok(inst) => {
+			inst.Release()
+			t.Fail("expected missing library error")
+		}
+		.Err(err) => {
+			t.Assert(err.IsLibraryMissing())
+			t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains("LIN_WGPU_LIB"))
+		}
+	}
+
+	// IsAvailable() must never panic regardless of whether wgpu_native is installed.
+	let avail = IsAvailable()
+	if avail {
+		t.Assert(LoadedLibraryPath().Len() > 0)
+		match Instance.Create() {
+			.Ok(inst) => {
+				t.Assert(inst.IsValid())
+				inst.ProcessEvents()
+				inst.Release()
+				t.Assert(!inst.IsValid())
+				// Double release is idempotent.
+				inst.Release()
+			}
+			.Err(e) => t.Fail("Instance.Create failed despite IsAvailable(): " + e.ToString())
+		}
+	}
+}
+
+@When(BuildTarget.OS == .Windows)
+fun HostSystemLibraryPath() -> String {
+	"kernel32.dll"
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun HostSystemLibraryPath() -> String {
+	"/usr/lib/libSystem.B.dylib"
+}
+
+@When(BuildTarget.OS != .Windows && BuildTarget.OS != .MacOS)
+fun HostSystemLibraryPath() -> String {
+	"libc.so.6"
+}
+
+fun RestoreEnv(name: String, previous: ?String) {
+	match previous {
+		.Some(v) => {
+			_ = os.SetEnv(name, v)
+		}
+		.None => {
+			_ = os.UnsetEnv(name)
+		}
+	}
+}
+
+fun CheckLoaderContinuesPastSymbolMiss(t: ^testing.Test, bad: String) {
+	let previousEnv = os.LookupEnv("LIN_WGPU_LIB")
+	defer {
+		RestoreEnv("LIN_WGPU_LIB", previousEnv)
+	}
+	match os.SetEnv("LIN_WGPU_LIB", bad) {
+		.Ok(_) => {}
+		.Err(e) => {
+			t.Fail("SetEnv failed: " + e.ToString())
+			return
+		}
+	}
+	match os.LookupEnv("LIN_WGPU_LIB") {
+		.Some(v) => t.Equal(v, bad)
+		.None => t.Fail("LIN_WGPU_LIB was not set for loader fallback test")
+	}
+	// Empty path keeps candidate search: the env candidate (symbol-less system
+	// library) must not stop fallback to remaining default wgpu_native candidates.
+	let cands = CandidateLibraryPaths("")
+	t.Assert(cands.Len() >= 2)
+	t.Equal(cands[0], bad)
+	let lastCandidate = cands[cands.Len() - 1]
+	match LoadApi("") {
+		.Ok(api) => {
+			// If wgpu_native is installed, the loader must have skipped the symbol-less
+			// first candidate and succeeded on a later candidate (or used the cache).
+			t.Assert(api.LibraryPath() != bad)
+		}
+		.Err(err) => {
+			// No wgpu_native installed: loader must have tried every remaining candidate
+			// after the first candidate opened without the required symbols.
+			t.Equal(err.code, ERR_SYMBOL_NOT_FOUND)
+			t.Assert(err.message.Contains(lastCandidate))
+		}
+	}
+}
+
+@Test
+fun TestLoaderContinuesPastSymbolMiss(t: ^testing.Test) {
+	let bad = HostSystemLibraryPath()
+	let beforeEnv = os.LookupEnv("LIN_WGPU_LIB")
+	CheckLoaderContinuesPastSymbolMiss(t, bad)
+	let afterEnv = os.LookupEnv("LIN_WGPU_LIB")
+	match beforeEnv {
+		.Some(v) => {
+			match afterEnv {
+				.Some(a) => t.Equal(a, v)
+				.None => t.Fail("LIN_WGPU_LIB was not restored after loader test")
+			}
+		}
+		.None => {
+			match afterEnv {
+				.None => {}
+				.Some(_) => t.Fail("LIN_WGPU_LIB leaked after loader test")
+			}
+		}
+	}
+}
+
+@Test
+fun TestConcurrentDefaultLoader(t: ^testing.Test) {
+	let tasks: List[Task[I64]] = []
+	var i: I64 = 0
+	for i < 8 {
+		tasks.Push(spawn {
+			match LoadApi("") {
+				.Ok(api) => api.Handle() as USize as I64
+				.Err(_) => 0
+			}
+		})
+		i += 1
+	}
+	var first: I64 = -1
+	for tk in tasks {
+		let h = tk.Join()
+		if first == -1 {
+			first = h
+		} else {
+			t.Equal(h, first)
+		}
+	}
+}
+
+@Test
+fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
+	if !IsAvailable() {
+		t.Skip("wgpu_native shared library not available on host")
+		return
+	}
+	let before = LoadedLibraryPath()
+	match LoadLibraryFrom("") {
+		.Ok(_) => {}
+		.Err(e) => {
+			t.Fail("LoadLibraryFrom empty failed: " + e.ToString())
+			return
+		}
+	}
+	t.Assert(LoadedLibraryPath().Len() > 0)
+	t.Equal(LoadedLibraryPath(), before)
+	// Cached API must remain usable after replacing the default handle.
+	match LoadApi("") {
+		.Ok(api) => t.Assert(api.LibraryPath().Len() > 0)
+		.Err(e) => t.Fail("LoadApi after LoadLibraryFrom failed: " + e.ToString())
+	}
+}
+
+@Test
+fun TestLoadLibraryFromMissingPathPreservesLoadedState(t: ^testing.Test) {
+	let wasAvailable = IsAvailable()
+	let beforePath = LoadedLibraryPath()
+	var firstHandle: USize = 0
+	if wasAvailable {
+		match LoadApi("") {
+			.Ok(api) => {
+				firstHandle = api.Handle() as USize
+			}
+			.Err(e) => {
+				t.Fail("cached LoadApi failed: " + e.ToString())
+				return
+			}
+		}
+	}
+	let missing = "nonexistent_wgpu_native_path_999.dylib"
+	match LoadLibraryFrom(missing) {
+		.Ok(_) => t.Fail("expected missing explicit library path to fail")
+		.Err(err) => {
+			t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains(missing))
+		}
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	t.Equal(IsAvailable(), wasAvailable)
+	if wasAvailable {
+		match LoadApi("") {
+			.Ok(api) => {
+				t.Equal(api.Handle() as USize, firstHandle)
+				t.Equal(api.LibraryPath(), beforePath)
+			}
+			.Err(e) => t.Fail("cached API lost after failed explicit load: " + e.ToString())
+		}
+	}
+	// Explicit LoadApi(non-empty) must also fail cleanly without changing cached state.
+	match LoadApi(missing) {
+		.Ok(_) => t.Fail("expected LoadApi missing path to fail")
+		.Err(err) => {
+			t.Equal(err.code, ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains(missing))
+		}
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	t.Equal(IsAvailable(), wasAvailable)
+}
+
+@Test
+fun TestLoadLibraryFromExplicitSymbolMissPreservesLoadedState(t: ^testing.Test) {
+	let bad = HostSystemLibraryPath()
+	let wasAvailable = IsAvailable()
+	let beforePath = LoadedLibraryPath()
+	match LoadLibraryFrom(bad) {
+		.Ok(_) => t.Fail("expected symbol-less explicit library to fail")
+		.Err(err) => t.Equal(err.code, ERR_SYMBOL_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	t.Equal(IsAvailable(), wasAvailable)
+}
+
+fun ConcurrentLoaderWorker(id: I64, wasAvailable: Bool, expectedPath: String, iters: I64) -> I64 {
+	var ok: I64 = 1
+	var j: I64 = 0
+	for j < iters {
+		let lane = id % 4
+		if lane == 0 {
+			match LoadApi("") {
+				.Ok(api) => {
+					if api.Handle() as USize as I64 == 0 {
+						ok = 0
+					}
+				}
+				.Err(_) => {
+					if wasAvailable {
+						ok = 0
+					}
+				}
+			}
+		} else if lane == 1 {
+			if wasAvailable {
+				match LoadLibraryFrom("") {
+					.Ok(_) => {}
+					.Err(_) => {
+						ok = 0
+					}
+				}
+			} else {
+				match LoadLibraryFrom("nonexistent_wgpu_concurrent_path.so") {
+					.Ok(_) => {
+						ok = 0
+					}
+					.Err(_) => {}
+				}
+			}
+		} else if lane == 2 {
+			if IsAvailable() != wasAvailable {
+				ok = 0
+			}
+		} else {
+			let p = LoadedLibraryPath()
+			if p != expectedPath {
+				ok = 0
+			}
+		}
+		j += 1
+	}
+	ok
+}
+
+@Test
+fun TestConcurrentLoaderOperationsRaceSafe(t: ^testing.Test) {
+	let wasAvailable = IsAvailable()
+	let expectedPath = LoadedLibraryPath()
+	let tasks: List[Task[I64]] = []
+	var i: I64 = 0
+	for i < 8 {
+		let id = i
+		let available = wasAvailable
+		let path = expectedPath
+		tasks.Push(spawn { ConcurrentLoaderWorker(id, available, path, 25) })
+		i += 1
+	}
+	for tk in tasks {
+		t.Equal(tk.Join(), 1)
+	}
+	t.Equal(LoadedLibraryPath(), expectedPath)
+	t.Equal(IsAvailable(), wasAvailable)
+}

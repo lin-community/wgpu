@@ -1,0 +1,512 @@
+//! WebGPU dynamic library loader and registry helpers (split from `raw.lin`).
+
+import core.ffi
+import dynload
+
+pub fun RequireSym(handle: dynload.DynHandle, name: String) -> *ffi.CVoid ! dynload.DynError {
+	let sym = try dynload.Sym(handle, name)
+	.Ok(sym.Raw())
+}
+
+fun LoadApiFromHandle(handle: dynload.DynHandle, path: String) -> ^Api ! dynload.DynError {
+	let rawHandle = match handle.Raw() {
+		.Some(p) => p
+		.None => return .Err(dynload.DynError.New(.Closed, "dynamic library handle is closed"))
+	}
+	let p0 = try RequireSym(handle, "wgpuCreateInstance")
+	let p1 = try RequireSym(handle, "wgpuGetInstanceFeatures")
+	let p2 = try RequireSym(handle, "wgpuGetInstanceLimits")
+	let p3 = try RequireSym(handle, "wgpuHasInstanceFeature")
+	let p4 = try RequireSym(handle, "wgpuGetProcAddress")
+	let p5 = try RequireSym(handle, "wgpuAdapterGetFeatures")
+	let p6 = try RequireSym(handle, "wgpuAdapterGetInfo")
+	let p7 = try RequireSym(handle, "wgpuAdapterGetLimits")
+	let p8 = try RequireSym(handle, "wgpuAdapterHasFeature")
+	let p9 = try RequireSym(handle, "wgpuAdapterRequestDevice")
+	let p10 = try RequireSym(handle, "wgpuAdapterAddRef")
+	let p11 = try RequireSym(handle, "wgpuAdapterRelease")
+	let p12 = try RequireSym(handle, "wgpuAdapterInfoFreeMembers")
+	let p13 = try RequireSym(handle, "wgpuBindGroupSetLabel")
+	let p14 = try RequireSym(handle, "wgpuBindGroupAddRef")
+	let p15 = try RequireSym(handle, "wgpuBindGroupRelease")
+	let p16 = try RequireSym(handle, "wgpuBindGroupLayoutSetLabel")
+	let p17 = try RequireSym(handle, "wgpuBindGroupLayoutAddRef")
+	let p18 = try RequireSym(handle, "wgpuBindGroupLayoutRelease")
+	let p19 = try RequireSym(handle, "wgpuBufferDestroy")
+	let p20 = try RequireSym(handle, "wgpuBufferGetConstMappedRange")
+	let p21 = try RequireSym(handle, "wgpuBufferGetMappedRange")
+	let p22 = try RequireSym(handle, "wgpuBufferGetMapState")
+	let p23 = try RequireSym(handle, "wgpuBufferGetSize")
+	let p24 = try RequireSym(handle, "wgpuBufferGetUsage")
+	let p25 = try RequireSym(handle, "wgpuBufferMapAsync")
+	let p26 = try RequireSym(handle, "wgpuBufferReadMappedRange")
+	let p27 = try RequireSym(handle, "wgpuBufferSetLabel")
+	let p28 = try RequireSym(handle, "wgpuBufferUnmap")
+	let p29 = try RequireSym(handle, "wgpuBufferWriteMappedRange")
+	let p30 = try RequireSym(handle, "wgpuBufferAddRef")
+	let p31 = try RequireSym(handle, "wgpuBufferRelease")
+	let p32 = try RequireSym(handle, "wgpuCommandBufferSetLabel")
+	let p33 = try RequireSym(handle, "wgpuCommandBufferAddRef")
+	let p34 = try RequireSym(handle, "wgpuCommandBufferRelease")
+	let p35 = try RequireSym(handle, "wgpuCommandEncoderBeginComputePass")
+	let p36 = try RequireSym(handle, "wgpuCommandEncoderBeginRenderPass")
+	let p37 = try RequireSym(handle, "wgpuCommandEncoderClearBuffer")
+	let p38 = try RequireSym(handle, "wgpuCommandEncoderCopyBufferToBuffer")
+	let p39 = try RequireSym(handle, "wgpuCommandEncoderCopyBufferToTexture")
+	let p40 = try RequireSym(handle, "wgpuCommandEncoderCopyTextureToBuffer")
+	let p41 = try RequireSym(handle, "wgpuCommandEncoderCopyTextureToTexture")
+	let p42 = try RequireSym(handle, "wgpuCommandEncoderFinish")
+	let p43 = try RequireSym(handle, "wgpuCommandEncoderInsertDebugMarker")
+	let p44 = try RequireSym(handle, "wgpuCommandEncoderPopDebugGroup")
+	let p45 = try RequireSym(handle, "wgpuCommandEncoderPushDebugGroup")
+	let p46 = try RequireSym(handle, "wgpuCommandEncoderResolveQuerySet")
+	let p47 = try RequireSym(handle, "wgpuCommandEncoderSetLabel")
+	let p48 = try RequireSym(handle, "wgpuCommandEncoderWriteTimestamp")
+	let p49 = try RequireSym(handle, "wgpuCommandEncoderAddRef")
+	let p50 = try RequireSym(handle, "wgpuCommandEncoderRelease")
+	let p51 = try RequireSym(handle, "wgpuComputePassEncoderDispatchWorkgroups")
+	let p52 = try RequireSym(handle, "wgpuComputePassEncoderDispatchWorkgroupsIndirect")
+	let p53 = try RequireSym(handle, "wgpuComputePassEncoderEnd")
+	let p54 = try RequireSym(handle, "wgpuComputePassEncoderInsertDebugMarker")
+	let p55 = try RequireSym(handle, "wgpuComputePassEncoderPopDebugGroup")
+	let p56 = try RequireSym(handle, "wgpuComputePassEncoderPushDebugGroup")
+	let p57 = try RequireSym(handle, "wgpuComputePassEncoderSetBindGroup")
+	let p58 = try RequireSym(handle, "wgpuComputePassEncoderSetImmediates")
+	let p59 = try RequireSym(handle, "wgpuComputePassEncoderSetLabel")
+	let p60 = try RequireSym(handle, "wgpuComputePassEncoderSetPipeline")
+	let p61 = try RequireSym(handle, "wgpuComputePassEncoderAddRef")
+	let p62 = try RequireSym(handle, "wgpuComputePassEncoderRelease")
+	let p63 = try RequireSym(handle, "wgpuComputePipelineGetBindGroupLayout")
+	let p64 = try RequireSym(handle, "wgpuComputePipelineSetLabel")
+	let p65 = try RequireSym(handle, "wgpuComputePipelineAddRef")
+	let p66 = try RequireSym(handle, "wgpuComputePipelineRelease")
+	let p67 = try RequireSym(handle, "wgpuDeviceCreateBindGroup")
+	let p68 = try RequireSym(handle, "wgpuDeviceCreateBindGroupLayout")
+	let p69 = try RequireSym(handle, "wgpuDeviceCreateBuffer")
+	let p70 = try RequireSym(handle, "wgpuDeviceCreateCommandEncoder")
+	let p71 = try RequireSym(handle, "wgpuDeviceCreateComputePipeline")
+	let p72 = try RequireSym(handle, "wgpuDeviceCreateComputePipelineAsync")
+	let p73 = try RequireSym(handle, "wgpuDeviceCreatePipelineLayout")
+	let p74 = try RequireSym(handle, "wgpuDeviceCreateQuerySet")
+	let p75 = try RequireSym(handle, "wgpuDeviceCreateRenderBundleEncoder")
+	let p76 = try RequireSym(handle, "wgpuDeviceCreateRenderPipeline")
+	let p77 = try RequireSym(handle, "wgpuDeviceCreateRenderPipelineAsync")
+	let p78 = try RequireSym(handle, "wgpuDeviceCreateSampler")
+	let p79 = try RequireSym(handle, "wgpuDeviceCreateShaderModule")
+	let p80 = try RequireSym(handle, "wgpuDeviceCreateTexture")
+	let p81 = try RequireSym(handle, "wgpuDeviceDestroy")
+	let p82 = try RequireSym(handle, "wgpuDeviceGetAdapterInfo")
+	let p83 = try RequireSym(handle, "wgpuDeviceGetFeatures")
+	let p84 = try RequireSym(handle, "wgpuDeviceGetLimits")
+	let p85 = try RequireSym(handle, "wgpuDeviceGetLostFuture")
+	let p86 = try RequireSym(handle, "wgpuDeviceGetQueue")
+	let p87 = try RequireSym(handle, "wgpuDeviceHasFeature")
+	let p88 = try RequireSym(handle, "wgpuDevicePopErrorScope")
+	let p89 = try RequireSym(handle, "wgpuDevicePushErrorScope")
+	let p90 = try RequireSym(handle, "wgpuDeviceSetLabel")
+	let p91 = try RequireSym(handle, "wgpuDeviceAddRef")
+	let p92 = try RequireSym(handle, "wgpuDeviceRelease")
+	let p93 = try RequireSym(handle, "wgpuExternalTextureSetLabel")
+	let p94 = try RequireSym(handle, "wgpuExternalTextureAddRef")
+	let p95 = try RequireSym(handle, "wgpuExternalTextureRelease")
+	let p96 = try RequireSym(handle, "wgpuInstanceCreateSurface")
+	let p97 = try RequireSym(handle, "wgpuInstanceGetWGSLLanguageFeatures")
+	let p98 = try RequireSym(handle, "wgpuInstanceHasWGSLLanguageFeature")
+	let p99 = try RequireSym(handle, "wgpuInstanceProcessEvents")
+	let p100 = try RequireSym(handle, "wgpuInstanceRequestAdapter")
+	let p101 = try RequireSym(handle, "wgpuInstanceWaitAny")
+	let p102 = try RequireSym(handle, "wgpuInstanceAddRef")
+	let p103 = try RequireSym(handle, "wgpuInstanceRelease")
+	let p104 = try RequireSym(handle, "wgpuPipelineLayoutSetLabel")
+	let p105 = try RequireSym(handle, "wgpuPipelineLayoutAddRef")
+	let p106 = try RequireSym(handle, "wgpuPipelineLayoutRelease")
+	let p107 = try RequireSym(handle, "wgpuQuerySetDestroy")
+	let p108 = try RequireSym(handle, "wgpuQuerySetGetCount")
+	let p109 = try RequireSym(handle, "wgpuQuerySetGetType")
+	let p110 = try RequireSym(handle, "wgpuQuerySetSetLabel")
+	let p111 = try RequireSym(handle, "wgpuQuerySetAddRef")
+	let p112 = try RequireSym(handle, "wgpuQuerySetRelease")
+	let p113 = try RequireSym(handle, "wgpuQueueOnSubmittedWorkDone")
+	let p114 = try RequireSym(handle, "wgpuQueueSetLabel")
+	let p115 = try RequireSym(handle, "wgpuQueueSubmit")
+	let p116 = try RequireSym(handle, "wgpuQueueWriteBuffer")
+	let p117 = try RequireSym(handle, "wgpuQueueWriteTexture")
+	let p118 = try RequireSym(handle, "wgpuQueueAddRef")
+	let p119 = try RequireSym(handle, "wgpuQueueRelease")
+	let p120 = try RequireSym(handle, "wgpuRenderBundleSetLabel")
+	let p121 = try RequireSym(handle, "wgpuRenderBundleAddRef")
+	let p122 = try RequireSym(handle, "wgpuRenderBundleRelease")
+	let p123 = try RequireSym(handle, "wgpuRenderBundleEncoderDraw")
+	let p124 = try RequireSym(handle, "wgpuRenderBundleEncoderDrawIndexed")
+	let p125 = try RequireSym(handle, "wgpuRenderBundleEncoderDrawIndexedIndirect")
+	let p126 = try RequireSym(handle, "wgpuRenderBundleEncoderDrawIndirect")
+	let p127 = try RequireSym(handle, "wgpuRenderBundleEncoderFinish")
+	let p128 = try RequireSym(handle, "wgpuRenderBundleEncoderInsertDebugMarker")
+	let p129 = try RequireSym(handle, "wgpuRenderBundleEncoderPopDebugGroup")
+	let p130 = try RequireSym(handle, "wgpuRenderBundleEncoderPushDebugGroup")
+	let p131 = try RequireSym(handle, "wgpuRenderBundleEncoderSetBindGroup")
+	let p132 = try RequireSym(handle, "wgpuRenderBundleEncoderSetImmediates")
+	let p133 = try RequireSym(handle, "wgpuRenderBundleEncoderSetIndexBuffer")
+	let p134 = try RequireSym(handle, "wgpuRenderBundleEncoderSetLabel")
+	let p135 = try RequireSym(handle, "wgpuRenderBundleEncoderSetPipeline")
+	let p136 = try RequireSym(handle, "wgpuRenderBundleEncoderSetVertexBuffer")
+	let p137 = try RequireSym(handle, "wgpuRenderBundleEncoderAddRef")
+	let p138 = try RequireSym(handle, "wgpuRenderBundleEncoderRelease")
+	let p139 = try RequireSym(handle, "wgpuRenderPassEncoderBeginOcclusionQuery")
+	let p140 = try RequireSym(handle, "wgpuRenderPassEncoderDraw")
+	let p141 = try RequireSym(handle, "wgpuRenderPassEncoderDrawIndexed")
+	let p142 = try RequireSym(handle, "wgpuRenderPassEncoderDrawIndexedIndirect")
+	let p143 = try RequireSym(handle, "wgpuRenderPassEncoderDrawIndirect")
+	let p144 = try RequireSym(handle, "wgpuRenderPassEncoderEnd")
+	let p145 = try RequireSym(handle, "wgpuRenderPassEncoderEndOcclusionQuery")
+	let p146 = try RequireSym(handle, "wgpuRenderPassEncoderExecuteBundles")
+	let p147 = try RequireSym(handle, "wgpuRenderPassEncoderInsertDebugMarker")
+	let p148 = try RequireSym(handle, "wgpuRenderPassEncoderPopDebugGroup")
+	let p149 = try RequireSym(handle, "wgpuRenderPassEncoderPushDebugGroup")
+	let p150 = try RequireSym(handle, "wgpuRenderPassEncoderSetBindGroup")
+	let p151 = try RequireSym(handle, "wgpuRenderPassEncoderSetBlendConstant")
+	let p152 = try RequireSym(handle, "wgpuRenderPassEncoderSetImmediates")
+	let p153 = try RequireSym(handle, "wgpuRenderPassEncoderSetIndexBuffer")
+	let p154 = try RequireSym(handle, "wgpuRenderPassEncoderSetLabel")
+	let p155 = try RequireSym(handle, "wgpuRenderPassEncoderSetPipeline")
+	let p156 = try RequireSym(handle, "wgpuRenderPassEncoderSetScissorRect")
+	let p157 = try RequireSym(handle, "wgpuRenderPassEncoderSetStencilReference")
+	let p158 = try RequireSym(handle, "wgpuRenderPassEncoderSetVertexBuffer")
+	let p159 = try RequireSym(handle, "wgpuRenderPassEncoderSetViewport")
+	let p160 = try RequireSym(handle, "wgpuRenderPassEncoderAddRef")
+	let p161 = try RequireSym(handle, "wgpuRenderPassEncoderRelease")
+	let p162 = try RequireSym(handle, "wgpuRenderPipelineGetBindGroupLayout")
+	let p163 = try RequireSym(handle, "wgpuRenderPipelineSetLabel")
+	let p164 = try RequireSym(handle, "wgpuRenderPipelineAddRef")
+	let p165 = try RequireSym(handle, "wgpuRenderPipelineRelease")
+	let p166 = try RequireSym(handle, "wgpuSamplerSetLabel")
+	let p167 = try RequireSym(handle, "wgpuSamplerAddRef")
+	let p168 = try RequireSym(handle, "wgpuSamplerRelease")
+	let p169 = try RequireSym(handle, "wgpuShaderModuleGetCompilationInfo")
+	let p170 = try RequireSym(handle, "wgpuShaderModuleSetLabel")
+	let p171 = try RequireSym(handle, "wgpuShaderModuleAddRef")
+	let p172 = try RequireSym(handle, "wgpuShaderModuleRelease")
+	let p173 = try RequireSym(handle, "wgpuSupportedFeaturesFreeMembers")
+	let p174 = try RequireSym(handle, "wgpuSupportedInstanceFeaturesFreeMembers")
+	let p175 = try RequireSym(handle, "wgpuSupportedWGSLLanguageFeaturesFreeMembers")
+	let p176 = try RequireSym(handle, "wgpuSurfaceConfigure")
+	let p177 = try RequireSym(handle, "wgpuSurfaceGetCapabilities")
+	let p178 = try RequireSym(handle, "wgpuSurfaceGetCurrentTexture")
+	let p179 = try RequireSym(handle, "wgpuSurfacePresent")
+	let p180 = try RequireSym(handle, "wgpuSurfaceSetLabel")
+	let p181 = try RequireSym(handle, "wgpuSurfaceUnconfigure")
+	let p182 = try RequireSym(handle, "wgpuSurfaceAddRef")
+	let p183 = try RequireSym(handle, "wgpuSurfaceRelease")
+	let p184 = try RequireSym(handle, "wgpuSurfaceCapabilitiesFreeMembers")
+	let p185 = try RequireSym(handle, "wgpuTextureCreateView")
+	let p186 = try RequireSym(handle, "wgpuTextureDestroy")
+	let p187 = try RequireSym(handle, "wgpuTextureGetDepthOrArrayLayers")
+	let p188 = try RequireSym(handle, "wgpuTextureGetDimension")
+	let p189 = try RequireSym(handle, "wgpuTextureGetFormat")
+	let p190 = try RequireSym(handle, "wgpuTextureGetHeight")
+	let p191 = try RequireSym(handle, "wgpuTextureGetMipLevelCount")
+	let p192 = try RequireSym(handle, "wgpuTextureGetSampleCount")
+	let p193 = try RequireSym(handle, "wgpuTextureGetTextureBindingViewDimension")
+	let p194 = try RequireSym(handle, "wgpuTextureGetUsage")
+	let p195 = try RequireSym(handle, "wgpuTextureGetWidth")
+	let p196 = try RequireSym(handle, "wgpuTextureSetLabel")
+	let p197 = try RequireSym(handle, "wgpuTextureAddRef")
+	let p198 = try RequireSym(handle, "wgpuTextureRelease")
+	let p199 = try RequireSym(handle, "wgpuTextureViewSetLabel")
+	let p200 = try RequireSym(handle, "wgpuTextureViewAddRef")
+	let p201 = try RequireSym(handle, "wgpuTextureViewRelease")
+	.Ok(box Api{
+		handle: rawHandle
+		path: path
+		wgpuCreateInstance: p0 as ffi.CFunc[(?*WGPUInstanceDescriptor) -> WGPUInstance]
+		wgpuGetInstanceFeatures: p1 as ffi.CFunc[(?*WGPUSupportedInstanceFeatures) -> Unit]
+		wgpuGetInstanceLimits: p2 as ffi.CFunc[(?*WGPUInstanceLimits) -> WGPUStatus]
+		wgpuHasInstanceFeature: p3 as ffi.CFunc[(WGPUInstanceFeatureName) -> WGPUBool]
+		wgpuGetProcAddress: p4 as ffi.CFunc[(WGPUStringView) -> WGPUProc]
+		wgpuAdapterGetFeatures: p5 as ffi.CFunc[(WGPUAdapter, ?*WGPUSupportedFeatures) -> Unit]
+		wgpuAdapterGetInfo: p6 as ffi.CFunc[(WGPUAdapter, ?*WGPUAdapterInfo) -> WGPUStatus]
+		wgpuAdapterGetLimits: p7 as ffi.CFunc[(WGPUAdapter, ?*WGPULimits) -> WGPUStatus]
+		wgpuAdapterHasFeature: p8 as ffi.CFunc[(WGPUAdapter, WGPUFeatureName) -> WGPUBool]
+		wgpuAdapterRequestDevice: p9 as ffi.CFunc[(WGPUAdapter, ?*WGPUDeviceDescriptor, WGPURequestDeviceCallbackInfo) -> WGPUFuture]
+		wgpuAdapterAddRef: p10 as ffi.CFunc[(WGPUAdapter) -> Unit]
+		wgpuAdapterRelease: p11 as ffi.CFunc[(WGPUAdapter) -> Unit]
+		wgpuAdapterInfoFreeMembers: p12 as ffi.CFunc[(WGPUAdapterInfo) -> Unit]
+		wgpuBindGroupSetLabel: p13 as ffi.CFunc[(WGPUBindGroup, WGPUStringView) -> Unit]
+		wgpuBindGroupAddRef: p14 as ffi.CFunc[(WGPUBindGroup) -> Unit]
+		wgpuBindGroupRelease: p15 as ffi.CFunc[(WGPUBindGroup) -> Unit]
+		wgpuBindGroupLayoutSetLabel: p16 as ffi.CFunc[(WGPUBindGroupLayout, WGPUStringView) -> Unit]
+		wgpuBindGroupLayoutAddRef: p17 as ffi.CFunc[(WGPUBindGroupLayout) -> Unit]
+		wgpuBindGroupLayoutRelease: p18 as ffi.CFunc[(WGPUBindGroupLayout) -> Unit]
+		wgpuBufferDestroy: p19 as ffi.CFunc[(WGPUBuffer) -> Unit]
+		wgpuBufferGetConstMappedRange: p20 as ffi.CFunc[(WGPUBuffer, USize, USize) -> ?*ffi.CVoid]
+		wgpuBufferGetMappedRange: p21 as ffi.CFunc[(WGPUBuffer, USize, USize) -> ?*ffi.CVoid]
+		wgpuBufferGetMapState: p22 as ffi.CFunc[(WGPUBuffer) -> WGPUBufferMapState]
+		wgpuBufferGetSize: p23 as ffi.CFunc[(WGPUBuffer) -> U64]
+		wgpuBufferGetUsage: p24 as ffi.CFunc[(WGPUBuffer) -> WGPUBufferUsage]
+		wgpuBufferMapAsync: p25 as ffi.CFunc[(WGPUBuffer, WGPUMapMode, USize, USize, WGPUBufferMapCallbackInfo) -> WGPUFuture]
+		wgpuBufferReadMappedRange: p26 as ffi.CFunc[(WGPUBuffer, USize, ?*ffi.CVoid, USize) -> WGPUStatus]
+		wgpuBufferSetLabel: p27 as ffi.CFunc[(WGPUBuffer, WGPUStringView) -> Unit]
+		wgpuBufferUnmap: p28 as ffi.CFunc[(WGPUBuffer) -> Unit]
+		wgpuBufferWriteMappedRange: p29 as ffi.CFunc[(WGPUBuffer, USize, ?*ffi.CVoid, USize) -> WGPUStatus]
+		wgpuBufferAddRef: p30 as ffi.CFunc[(WGPUBuffer) -> Unit]
+		wgpuBufferRelease: p31 as ffi.CFunc[(WGPUBuffer) -> Unit]
+		wgpuCommandBufferSetLabel: p32 as ffi.CFunc[(WGPUCommandBuffer, WGPUStringView) -> Unit]
+		wgpuCommandBufferAddRef: p33 as ffi.CFunc[(WGPUCommandBuffer) -> Unit]
+		wgpuCommandBufferRelease: p34 as ffi.CFunc[(WGPUCommandBuffer) -> Unit]
+		wgpuCommandEncoderBeginComputePass: p35 as ffi.CFunc[(WGPUCommandEncoder, ?*WGPUComputePassDescriptor) -> WGPUComputePassEncoder]
+		wgpuCommandEncoderBeginRenderPass: p36 as ffi.CFunc[(WGPUCommandEncoder, ?*WGPURenderPassDescriptor) -> WGPURenderPassEncoder]
+		wgpuCommandEncoderClearBuffer: p37 as ffi.CFunc[(WGPUCommandEncoder, WGPUBuffer, U64, U64) -> Unit]
+		wgpuCommandEncoderCopyBufferToBuffer: p38 as ffi.CFunc[(WGPUCommandEncoder, WGPUBuffer, U64, WGPUBuffer, U64, U64) -> Unit]
+		wgpuCommandEncoderCopyBufferToTexture: p39 as ffi.CFunc[(WGPUCommandEncoder, ?*WGPUTexelCopyBufferInfo, ?*WGPUTexelCopyTextureInfo, ?*WGPUExtent3D) -> Unit]
+		wgpuCommandEncoderCopyTextureToBuffer: p40 as ffi.CFunc[(WGPUCommandEncoder, ?*WGPUTexelCopyTextureInfo, ?*WGPUTexelCopyBufferInfo, ?*WGPUExtent3D) -> Unit]
+		wgpuCommandEncoderCopyTextureToTexture: p41 as ffi.CFunc[(WGPUCommandEncoder, ?*WGPUTexelCopyTextureInfo, ?*WGPUTexelCopyTextureInfo, ?*WGPUExtent3D) -> Unit]
+		wgpuCommandEncoderFinish: p42 as ffi.CFunc[(WGPUCommandEncoder, ?*WGPUCommandBufferDescriptor) -> WGPUCommandBuffer]
+		wgpuCommandEncoderInsertDebugMarker: p43 as ffi.CFunc[(WGPUCommandEncoder, WGPUStringView) -> Unit]
+		wgpuCommandEncoderPopDebugGroup: p44 as ffi.CFunc[(WGPUCommandEncoder) -> Unit]
+		wgpuCommandEncoderPushDebugGroup: p45 as ffi.CFunc[(WGPUCommandEncoder, WGPUStringView) -> Unit]
+		wgpuCommandEncoderResolveQuerySet: p46 as ffi.CFunc[(WGPUCommandEncoder, WGPUQuerySet, U32, U32, WGPUBuffer, U64) -> Unit]
+		wgpuCommandEncoderSetLabel: p47 as ffi.CFunc[(WGPUCommandEncoder, WGPUStringView) -> Unit]
+		wgpuCommandEncoderWriteTimestamp: p48 as ffi.CFunc[(WGPUCommandEncoder, WGPUQuerySet, U32) -> Unit]
+		wgpuCommandEncoderAddRef: p49 as ffi.CFunc[(WGPUCommandEncoder) -> Unit]
+		wgpuCommandEncoderRelease: p50 as ffi.CFunc[(WGPUCommandEncoder) -> Unit]
+		wgpuComputePassEncoderDispatchWorkgroups: p51 as ffi.CFunc[(WGPUComputePassEncoder, U32, U32, U32) -> Unit]
+		wgpuComputePassEncoderDispatchWorkgroupsIndirect: p52 as ffi.CFunc[(WGPUComputePassEncoder, WGPUBuffer, U64) -> Unit]
+		wgpuComputePassEncoderEnd: p53 as ffi.CFunc[(WGPUComputePassEncoder) -> Unit]
+		wgpuComputePassEncoderInsertDebugMarker: p54 as ffi.CFunc[(WGPUComputePassEncoder, WGPUStringView) -> Unit]
+		wgpuComputePassEncoderPopDebugGroup: p55 as ffi.CFunc[(WGPUComputePassEncoder) -> Unit]
+		wgpuComputePassEncoderPushDebugGroup: p56 as ffi.CFunc[(WGPUComputePassEncoder, WGPUStringView) -> Unit]
+		wgpuComputePassEncoderSetBindGroup: p57 as ffi.CFunc[(WGPUComputePassEncoder, U32, WGPUBindGroup, USize, ?*U32) -> Unit]
+		wgpuComputePassEncoderSetImmediates: p58 as ffi.CFunc[(WGPUComputePassEncoder, U32, ?*ffi.CVoid, USize) -> Unit]
+		wgpuComputePassEncoderSetLabel: p59 as ffi.CFunc[(WGPUComputePassEncoder, WGPUStringView) -> Unit]
+		wgpuComputePassEncoderSetPipeline: p60 as ffi.CFunc[(WGPUComputePassEncoder, WGPUComputePipeline) -> Unit]
+		wgpuComputePassEncoderAddRef: p61 as ffi.CFunc[(WGPUComputePassEncoder) -> Unit]
+		wgpuComputePassEncoderRelease: p62 as ffi.CFunc[(WGPUComputePassEncoder) -> Unit]
+		wgpuComputePipelineGetBindGroupLayout: p63 as ffi.CFunc[(WGPUComputePipeline, U32) -> WGPUBindGroupLayout]
+		wgpuComputePipelineSetLabel: p64 as ffi.CFunc[(WGPUComputePipeline, WGPUStringView) -> Unit]
+		wgpuComputePipelineAddRef: p65 as ffi.CFunc[(WGPUComputePipeline) -> Unit]
+		wgpuComputePipelineRelease: p66 as ffi.CFunc[(WGPUComputePipeline) -> Unit]
+		wgpuDeviceCreateBindGroup: p67 as ffi.CFunc[(WGPUDevice, ?*WGPUBindGroupDescriptor) -> WGPUBindGroup]
+		wgpuDeviceCreateBindGroupLayout: p68 as ffi.CFunc[(WGPUDevice, ?*WGPUBindGroupLayoutDescriptor) -> WGPUBindGroupLayout]
+		wgpuDeviceCreateBuffer: p69 as ffi.CFunc[(WGPUDevice, ?*WGPUBufferDescriptor) -> WGPUBuffer]
+		wgpuDeviceCreateCommandEncoder: p70 as ffi.CFunc[(WGPUDevice, ?*WGPUCommandEncoderDescriptor) -> WGPUCommandEncoder]
+		wgpuDeviceCreateComputePipeline: p71 as ffi.CFunc[(WGPUDevice, ?*WGPUComputePipelineDescriptor) -> WGPUComputePipeline]
+		wgpuDeviceCreateComputePipelineAsync: p72 as ffi.CFunc[(WGPUDevice, ?*WGPUComputePipelineDescriptor, WGPUCreateComputePipelineAsyncCallbackInfo) -> WGPUFuture]
+		wgpuDeviceCreatePipelineLayout: p73 as ffi.CFunc[(WGPUDevice, ?*WGPUPipelineLayoutDescriptor) -> WGPUPipelineLayout]
+		wgpuDeviceCreateQuerySet: p74 as ffi.CFunc[(WGPUDevice, ?*WGPUQuerySetDescriptor) -> WGPUQuerySet]
+		wgpuDeviceCreateRenderBundleEncoder: p75 as ffi.CFunc[(WGPUDevice, ?*WGPURenderBundleEncoderDescriptor) -> WGPURenderBundleEncoder]
+		wgpuDeviceCreateRenderPipeline: p76 as ffi.CFunc[(WGPUDevice, ?*WGPURenderPipelineDescriptor) -> WGPURenderPipeline]
+		wgpuDeviceCreateRenderPipelineAsync: p77 as ffi.CFunc[(WGPUDevice, ?*WGPURenderPipelineDescriptor, WGPUCreateRenderPipelineAsyncCallbackInfo) -> WGPUFuture]
+		wgpuDeviceCreateSampler: p78 as ffi.CFunc[(WGPUDevice, ?*WGPUSamplerDescriptor) -> WGPUSampler]
+		wgpuDeviceCreateShaderModule: p79 as ffi.CFunc[(WGPUDevice, ?*WGPUShaderModuleDescriptor) -> WGPUShaderModule]
+		wgpuDeviceCreateTexture: p80 as ffi.CFunc[(WGPUDevice, ?*WGPUTextureDescriptor) -> WGPUTexture]
+		wgpuDeviceDestroy: p81 as ffi.CFunc[(WGPUDevice) -> Unit]
+		wgpuDeviceGetAdapterInfo: p82 as ffi.CFunc[(WGPUDevice, ?*WGPUAdapterInfo) -> WGPUStatus]
+		wgpuDeviceGetFeatures: p83 as ffi.CFunc[(WGPUDevice, ?*WGPUSupportedFeatures) -> Unit]
+		wgpuDeviceGetLimits: p84 as ffi.CFunc[(WGPUDevice, ?*WGPULimits) -> WGPUStatus]
+		wgpuDeviceGetLostFuture: p85 as ffi.CFunc[(WGPUDevice) -> WGPUFuture]
+		wgpuDeviceGetQueue: p86 as ffi.CFunc[(WGPUDevice) -> WGPUQueue]
+		wgpuDeviceHasFeature: p87 as ffi.CFunc[(WGPUDevice, WGPUFeatureName) -> WGPUBool]
+		wgpuDevicePopErrorScope: p88 as ffi.CFunc[(WGPUDevice, WGPUPopErrorScopeCallbackInfo) -> WGPUFuture]
+		wgpuDevicePushErrorScope: p89 as ffi.CFunc[(WGPUDevice, WGPUErrorFilter) -> Unit]
+		wgpuDeviceSetLabel: p90 as ffi.CFunc[(WGPUDevice, WGPUStringView) -> Unit]
+		wgpuDeviceAddRef: p91 as ffi.CFunc[(WGPUDevice) -> Unit]
+		wgpuDeviceRelease: p92 as ffi.CFunc[(WGPUDevice) -> Unit]
+		wgpuExternalTextureSetLabel: p93 as ffi.CFunc[(WGPUExternalTexture, WGPUStringView) -> Unit]
+		wgpuExternalTextureAddRef: p94 as ffi.CFunc[(WGPUExternalTexture) -> Unit]
+		wgpuExternalTextureRelease: p95 as ffi.CFunc[(WGPUExternalTexture) -> Unit]
+		wgpuInstanceCreateSurface: p96 as ffi.CFunc[(WGPUInstance, ?*WGPUSurfaceDescriptor) -> WGPUSurface]
+		wgpuInstanceGetWGSLLanguageFeatures: p97 as ffi.CFunc[(WGPUInstance, ?*WGPUSupportedWGSLLanguageFeatures) -> Unit]
+		wgpuInstanceHasWGSLLanguageFeature: p98 as ffi.CFunc[(WGPUInstance, WGPUWGSLLanguageFeatureName) -> WGPUBool]
+		wgpuInstanceProcessEvents: p99 as ffi.CFunc[(WGPUInstance) -> Unit]
+		wgpuInstanceRequestAdapter: p100 as ffi.CFunc[(WGPUInstance, ?*WGPURequestAdapterOptions, WGPURequestAdapterCallbackInfo) -> WGPUFuture]
+		wgpuInstanceWaitAny: p101 as ffi.CFunc[(WGPUInstance, USize, ?*WGPUFutureWaitInfo, U64) -> WGPUWaitStatus]
+		wgpuInstanceAddRef: p102 as ffi.CFunc[(WGPUInstance) -> Unit]
+		wgpuInstanceRelease: p103 as ffi.CFunc[(WGPUInstance) -> Unit]
+		wgpuPipelineLayoutSetLabel: p104 as ffi.CFunc[(WGPUPipelineLayout, WGPUStringView) -> Unit]
+		wgpuPipelineLayoutAddRef: p105 as ffi.CFunc[(WGPUPipelineLayout) -> Unit]
+		wgpuPipelineLayoutRelease: p106 as ffi.CFunc[(WGPUPipelineLayout) -> Unit]
+		wgpuQuerySetDestroy: p107 as ffi.CFunc[(WGPUQuerySet) -> Unit]
+		wgpuQuerySetGetCount: p108 as ffi.CFunc[(WGPUQuerySet) -> U32]
+		wgpuQuerySetGetType: p109 as ffi.CFunc[(WGPUQuerySet) -> WGPUQueryType]
+		wgpuQuerySetSetLabel: p110 as ffi.CFunc[(WGPUQuerySet, WGPUStringView) -> Unit]
+		wgpuQuerySetAddRef: p111 as ffi.CFunc[(WGPUQuerySet) -> Unit]
+		wgpuQuerySetRelease: p112 as ffi.CFunc[(WGPUQuerySet) -> Unit]
+		wgpuQueueOnSubmittedWorkDone: p113 as ffi.CFunc[(WGPUQueue, WGPUQueueWorkDoneCallbackInfo) -> WGPUFuture]
+		wgpuQueueSetLabel: p114 as ffi.CFunc[(WGPUQueue, WGPUStringView) -> Unit]
+		wgpuQueueSubmit: p115 as ffi.CFunc[(WGPUQueue, USize, ?*WGPUCommandBuffer) -> Unit]
+		wgpuQueueWriteBuffer: p116 as ffi.CFunc[(WGPUQueue, WGPUBuffer, U64, ?*ffi.CVoid, USize) -> Unit]
+		wgpuQueueWriteTexture: p117 as ffi.CFunc[(WGPUQueue, ?*WGPUTexelCopyTextureInfo, ?*ffi.CVoid, USize, ?*WGPUTexelCopyBufferLayout, ?*WGPUExtent3D) -> Unit]
+		wgpuQueueAddRef: p118 as ffi.CFunc[(WGPUQueue) -> Unit]
+		wgpuQueueRelease: p119 as ffi.CFunc[(WGPUQueue) -> Unit]
+		wgpuRenderBundleSetLabel: p120 as ffi.CFunc[(WGPURenderBundle, WGPUStringView) -> Unit]
+		wgpuRenderBundleAddRef: p121 as ffi.CFunc[(WGPURenderBundle) -> Unit]
+		wgpuRenderBundleRelease: p122 as ffi.CFunc[(WGPURenderBundle) -> Unit]
+		wgpuRenderBundleEncoderDraw: p123 as ffi.CFunc[(WGPURenderBundleEncoder, U32, U32, U32, U32) -> Unit]
+		wgpuRenderBundleEncoderDrawIndexed: p124 as ffi.CFunc[(WGPURenderBundleEncoder, U32, U32, U32, I32, U32) -> Unit]
+		wgpuRenderBundleEncoderDrawIndexedIndirect: p125 as ffi.CFunc[(WGPURenderBundleEncoder, WGPUBuffer, U64) -> Unit]
+		wgpuRenderBundleEncoderDrawIndirect: p126 as ffi.CFunc[(WGPURenderBundleEncoder, WGPUBuffer, U64) -> Unit]
+		wgpuRenderBundleEncoderFinish: p127 as ffi.CFunc[(WGPURenderBundleEncoder, ?*WGPURenderBundleDescriptor) -> WGPURenderBundle]
+		wgpuRenderBundleEncoderInsertDebugMarker: p128 as ffi.CFunc[(WGPURenderBundleEncoder, WGPUStringView) -> Unit]
+		wgpuRenderBundleEncoderPopDebugGroup: p129 as ffi.CFunc[(WGPURenderBundleEncoder) -> Unit]
+		wgpuRenderBundleEncoderPushDebugGroup: p130 as ffi.CFunc[(WGPURenderBundleEncoder, WGPUStringView) -> Unit]
+		wgpuRenderBundleEncoderSetBindGroup: p131 as ffi.CFunc[(WGPURenderBundleEncoder, U32, WGPUBindGroup, USize, ?*U32) -> Unit]
+		wgpuRenderBundleEncoderSetImmediates: p132 as ffi.CFunc[(WGPURenderBundleEncoder, U32, ?*ffi.CVoid, USize) -> Unit]
+		wgpuRenderBundleEncoderSetIndexBuffer: p133 as ffi.CFunc[(WGPURenderBundleEncoder, WGPUBuffer, WGPUIndexFormat, U64, U64) -> Unit]
+		wgpuRenderBundleEncoderSetLabel: p134 as ffi.CFunc[(WGPURenderBundleEncoder, WGPUStringView) -> Unit]
+		wgpuRenderBundleEncoderSetPipeline: p135 as ffi.CFunc[(WGPURenderBundleEncoder, WGPURenderPipeline) -> Unit]
+		wgpuRenderBundleEncoderSetVertexBuffer: p136 as ffi.CFunc[(WGPURenderBundleEncoder, U32, WGPUBuffer, U64, U64) -> Unit]
+		wgpuRenderBundleEncoderAddRef: p137 as ffi.CFunc[(WGPURenderBundleEncoder) -> Unit]
+		wgpuRenderBundleEncoderRelease: p138 as ffi.CFunc[(WGPURenderBundleEncoder) -> Unit]
+		wgpuRenderPassEncoderBeginOcclusionQuery: p139 as ffi.CFunc[(WGPURenderPassEncoder, U32) -> Unit]
+		wgpuRenderPassEncoderDraw: p140 as ffi.CFunc[(WGPURenderPassEncoder, U32, U32, U32, U32) -> Unit]
+		wgpuRenderPassEncoderDrawIndexed: p141 as ffi.CFunc[(WGPURenderPassEncoder, U32, U32, U32, I32, U32) -> Unit]
+		wgpuRenderPassEncoderDrawIndexedIndirect: p142 as ffi.CFunc[(WGPURenderPassEncoder, WGPUBuffer, U64) -> Unit]
+		wgpuRenderPassEncoderDrawIndirect: p143 as ffi.CFunc[(WGPURenderPassEncoder, WGPUBuffer, U64) -> Unit]
+		wgpuRenderPassEncoderEnd: p144 as ffi.CFunc[(WGPURenderPassEncoder) -> Unit]
+		wgpuRenderPassEncoderEndOcclusionQuery: p145 as ffi.CFunc[(WGPURenderPassEncoder) -> Unit]
+		wgpuRenderPassEncoderExecuteBundles: p146 as ffi.CFunc[(WGPURenderPassEncoder, USize, ?*WGPURenderBundle) -> Unit]
+		wgpuRenderPassEncoderInsertDebugMarker: p147 as ffi.CFunc[(WGPURenderPassEncoder, WGPUStringView) -> Unit]
+		wgpuRenderPassEncoderPopDebugGroup: p148 as ffi.CFunc[(WGPURenderPassEncoder) -> Unit]
+		wgpuRenderPassEncoderPushDebugGroup: p149 as ffi.CFunc[(WGPURenderPassEncoder, WGPUStringView) -> Unit]
+		wgpuRenderPassEncoderSetBindGroup: p150 as ffi.CFunc[(WGPURenderPassEncoder, U32, WGPUBindGroup, USize, ?*U32) -> Unit]
+		wgpuRenderPassEncoderSetBlendConstant: p151 as ffi.CFunc[(WGPURenderPassEncoder, ?*WGPUColor) -> Unit]
+		wgpuRenderPassEncoderSetImmediates: p152 as ffi.CFunc[(WGPURenderPassEncoder, U32, ?*ffi.CVoid, USize) -> Unit]
+		wgpuRenderPassEncoderSetIndexBuffer: p153 as ffi.CFunc[(WGPURenderPassEncoder, WGPUBuffer, WGPUIndexFormat, U64, U64) -> Unit]
+		wgpuRenderPassEncoderSetLabel: p154 as ffi.CFunc[(WGPURenderPassEncoder, WGPUStringView) -> Unit]
+		wgpuRenderPassEncoderSetPipeline: p155 as ffi.CFunc[(WGPURenderPassEncoder, WGPURenderPipeline) -> Unit]
+		wgpuRenderPassEncoderSetScissorRect: p156 as ffi.CFunc[(WGPURenderPassEncoder, U32, U32, U32, U32) -> Unit]
+		wgpuRenderPassEncoderSetStencilReference: p157 as ffi.CFunc[(WGPURenderPassEncoder, U32) -> Unit]
+		wgpuRenderPassEncoderSetVertexBuffer: p158 as ffi.CFunc[(WGPURenderPassEncoder, U32, WGPUBuffer, U64, U64) -> Unit]
+		wgpuRenderPassEncoderSetViewport: p159 as ffi.CFunc[(WGPURenderPassEncoder, F32, F32, F32, F32, F32, F32) -> Unit]
+		wgpuRenderPassEncoderAddRef: p160 as ffi.CFunc[(WGPURenderPassEncoder) -> Unit]
+		wgpuRenderPassEncoderRelease: p161 as ffi.CFunc[(WGPURenderPassEncoder) -> Unit]
+		wgpuRenderPipelineGetBindGroupLayout: p162 as ffi.CFunc[(WGPURenderPipeline, U32) -> WGPUBindGroupLayout]
+		wgpuRenderPipelineSetLabel: p163 as ffi.CFunc[(WGPURenderPipeline, WGPUStringView) -> Unit]
+		wgpuRenderPipelineAddRef: p164 as ffi.CFunc[(WGPURenderPipeline) -> Unit]
+		wgpuRenderPipelineRelease: p165 as ffi.CFunc[(WGPURenderPipeline) -> Unit]
+		wgpuSamplerSetLabel: p166 as ffi.CFunc[(WGPUSampler, WGPUStringView) -> Unit]
+		wgpuSamplerAddRef: p167 as ffi.CFunc[(WGPUSampler) -> Unit]
+		wgpuSamplerRelease: p168 as ffi.CFunc[(WGPUSampler) -> Unit]
+		wgpuShaderModuleGetCompilationInfo: p169 as ffi.CFunc[(WGPUShaderModule, WGPUCompilationInfoCallbackInfo) -> WGPUFuture]
+		wgpuShaderModuleSetLabel: p170 as ffi.CFunc[(WGPUShaderModule, WGPUStringView) -> Unit]
+		wgpuShaderModuleAddRef: p171 as ffi.CFunc[(WGPUShaderModule) -> Unit]
+		wgpuShaderModuleRelease: p172 as ffi.CFunc[(WGPUShaderModule) -> Unit]
+		wgpuSupportedFeaturesFreeMembers: p173 as ffi.CFunc[(WGPUSupportedFeatures) -> Unit]
+		wgpuSupportedInstanceFeaturesFreeMembers: p174 as ffi.CFunc[(WGPUSupportedInstanceFeatures) -> Unit]
+		wgpuSupportedWGSLLanguageFeaturesFreeMembers: p175 as ffi.CFunc[(WGPUSupportedWGSLLanguageFeatures) -> Unit]
+		wgpuSurfaceConfigure: p176 as ffi.CFunc[(WGPUSurface, ?*WGPUSurfaceConfiguration) -> Unit]
+		wgpuSurfaceGetCapabilities: p177 as ffi.CFunc[(WGPUSurface, WGPUAdapter, ?*WGPUSurfaceCapabilities) -> WGPUStatus]
+		wgpuSurfaceGetCurrentTexture: p178 as ffi.CFunc[(WGPUSurface, ?*WGPUSurfaceTexture) -> Unit]
+		wgpuSurfacePresent: p179 as ffi.CFunc[(WGPUSurface) -> WGPUStatus]
+		wgpuSurfaceSetLabel: p180 as ffi.CFunc[(WGPUSurface, WGPUStringView) -> Unit]
+		wgpuSurfaceUnconfigure: p181 as ffi.CFunc[(WGPUSurface) -> Unit]
+		wgpuSurfaceAddRef: p182 as ffi.CFunc[(WGPUSurface) -> Unit]
+		wgpuSurfaceRelease: p183 as ffi.CFunc[(WGPUSurface) -> Unit]
+		wgpuSurfaceCapabilitiesFreeMembers: p184 as ffi.CFunc[(WGPUSurfaceCapabilities) -> Unit]
+		wgpuTextureCreateView: p185 as ffi.CFunc[(WGPUTexture, ?*WGPUTextureViewDescriptor) -> WGPUTextureView]
+		wgpuTextureDestroy: p186 as ffi.CFunc[(WGPUTexture) -> Unit]
+		wgpuTextureGetDepthOrArrayLayers: p187 as ffi.CFunc[(WGPUTexture) -> U32]
+		wgpuTextureGetDimension: p188 as ffi.CFunc[(WGPUTexture) -> WGPUTextureDimension]
+		wgpuTextureGetFormat: p189 as ffi.CFunc[(WGPUTexture) -> WGPUTextureFormat]
+		wgpuTextureGetHeight: p190 as ffi.CFunc[(WGPUTexture) -> U32]
+		wgpuTextureGetMipLevelCount: p191 as ffi.CFunc[(WGPUTexture) -> U32]
+		wgpuTextureGetSampleCount: p192 as ffi.CFunc[(WGPUTexture) -> U32]
+		wgpuTextureGetTextureBindingViewDimension: p193 as ffi.CFunc[(WGPUTexture) -> WGPUTextureViewDimension]
+		wgpuTextureGetUsage: p194 as ffi.CFunc[(WGPUTexture) -> WGPUTextureUsage]
+		wgpuTextureGetWidth: p195 as ffi.CFunc[(WGPUTexture) -> U32]
+		wgpuTextureSetLabel: p196 as ffi.CFunc[(WGPUTexture, WGPUStringView) -> Unit]
+		wgpuTextureAddRef: p197 as ffi.CFunc[(WGPUTexture) -> Unit]
+		wgpuTextureRelease: p198 as ffi.CFunc[(WGPUTexture) -> Unit]
+		wgpuTextureViewSetLabel: p199 as ffi.CFunc[(WGPUTextureView, WGPUStringView) -> Unit]
+		wgpuTextureViewAddRef: p200 as ffi.CFunc[(WGPUTextureView) -> Unit]
+		wgpuTextureViewRelease: p201 as ffi.CFunc[(WGPUTextureView) -> Unit]
+	})
+}
+
+// SAFETY: Initialized once and never reassigned; inner state is synchronized by dynload.SafeRegistry.
+unsafe var gWgpuRegistry: dynload.SafeRegistry[^Api] = dynload.SafeRegistry[^Api].New()
+
+// SAFETY: Initialized once and never reassigned; serializes dynamic library opens and symbol
+// resolution to prevent thundering-herd dlopen/dlerror races and synchronize unmanaged C-string
+// buffer recycling across concurrent callers.
+unsafe var gWgpuLoadLock: dynload.LoaderLock = dynload.LoaderLock.New()
+
+fun WgpuRegistry() -> dynload.SafeRegistry[^Api] {
+	// SAFETY: Returns the immutable global SafeRegistry handle; all mutations are synchronized internally.
+	unsafe gWgpuRegistry
+}
+
+fun WgpuLoadLock() -> dynload.LoaderLock {
+	// SAFETY: Returns the immutable global LoaderLock handle; acquisitions synchronize internally.
+	unsafe gWgpuLoadLock
+}
+
+/// Loads the shared library (using cached default when `overridePath` is empty).
+pub fun LoadApi(overridePath: String) -> ^Api ! LoadError {
+	let reg = WgpuRegistry()
+	if overridePath == "" {
+		if let .Some(cached) = reg.Current() {
+			return .Ok(cached)
+		}
+		let lock = WgpuLoadLock()
+		lock.Acquire()
+		defer {
+			lock.Release()
+		}
+		if let .Some(cached) = reg.Current() {
+			return .Ok(cached)
+		}
+		return match reg.LoadCandidates(CandidateLibraryPaths(""), LoadApiFromHandle) {
+			.Ok(api) => .Ok(api)
+			.Err(err) => .Err(MapDynError(err))
+		}
+	}
+	let lock = WgpuLoadLock()
+	lock.Acquire()
+	defer {
+		lock.Release()
+	}
+	let handle = match dynload.Open(overridePath) {
+		.Ok(h) => h
+		.Err(err) => return .Err(MapDynError(err))
+	}
+	match LoadApiFromHandle(handle, overridePath) {
+		.Ok(api) => .Ok(api)
+		.Err(err) => {
+			dynload.Close(handle)
+			.Err(MapDynError(err))
+		}
+	}
+}
+
+/// Explicitly loads the shared library from `path` and sets it as the default backend.
+pub fun LoadLibraryFrom(path: String) -> Unit ! LoadError {
+	let lock = WgpuLoadLock()
+	lock.Acquire()
+	defer {
+		lock.Release()
+	}
+	let reg = WgpuRegistry()
+	let res = if path == "" {
+		reg.LoadCandidates(CandidateLibraryPaths(""), LoadApiFromHandle)
+	} else {
+		reg.LoadFrom(path, LoadApiFromHandle)
+	}
+	match res {
+		.Ok(_) => .Ok(.())
+		.Err(err) => .Err(MapDynError(err))
+	}
+}
+
+/// Returns `true` if a usable shared library can be loaded on this machine.
+pub fun IsAvailable() -> Bool {
+	match LoadApi("") {
+		.Ok(_) => true
+		.Err(_) => false
+	}
+}
+
+/// Returns the loaded library path, or `""` if not loaded yet.
+pub fun LoadedLibraryPath() -> String {
+	WgpuRegistry().CurrentPath()
+}

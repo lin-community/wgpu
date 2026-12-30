@@ -1,0 +1,356 @@
+//! WebGPU high-level `Queue`, `Buffer`, `ShaderModule`, `CommandEncoder`, and `CommandBuffer` wrappers.
+
+import core.ffi
+import core.alloc
+
+struct QueueState {
+	api: ^Api
+	raw: WGPUQueue
+}
+
+/// WebGPU command submission queue. Release with `defer queue.Release()`.
+pub struct Queue {
+	state: ^QueueState
+}
+
+def Queue {
+	/// Returns `true` if this queue has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUQueue` handle.
+
+	pub fun Raw(self) -> WGPUQueue {
+		self.state.raw
+	}
+
+	/// Schedules a byte upload from `data` into `buffer` at `offset`.
+
+	pub fun WriteBuffer(self, buffer: Buffer, offset: U64, data: List[U8]) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		if !buffer.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "target buffer has been released"))
+		}
+		let len = data.Len()
+		if len == 0 {
+			return .Ok(.())
+		}
+		fixed (data) {
+			// SAFETY: buffer is pinned by the enclosing fixed block and remains valid for the duration of this FFI call.
+			let ptr: ?*ffi.CVoid = .Some((unsafe data.AsPtr()) as *ffi.CVoid)
+			self.state.api.wgpuQueueWriteBuffer(self.state.raw, buffer.state.raw, offset, ptr, len as USize)
+		}
+		.Ok(.())
+	}
+
+	/// Submits a list of finished command buffers to the GPU queue.
+
+	pub fun Submit(self, commands: List[CommandBuffer]) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		let count = commands.Len()
+		if count == 0 {
+			self.state.api.wgpuQueueSubmit(self.state.raw, 0, .None)
+			return .Ok(.())
+		}
+		// SAFETY: allocates raw heap storage for validated element count; initialized and freed by this owner.
+		let arr = match unsafe alloc.TryAlloc[WGPUCommandBuffer](count) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate command buffer submission list"))
+		}
+		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(arr)
+		}
+		var i: I64 = 0
+		for i < count {
+			if !commands[i].IsValid() {
+				return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command buffer in submit list has been released"))
+			}
+			// SAFETY: arr was allocated for count WGPUCommandBuffer elements and i is bounded by 0..count.
+			unsafe {
+				arr[i] = commands[i].state.raw
+			}
+			i += 1
+		}
+		self.state.api.wgpuQueueSubmit(self.state.raw, count as USize, .Some(arr))
+		.Ok(.())
+	}
+
+	/// Submits a single finished command buffer to the GPU queue.
+
+	pub fun SubmitOne(self, command: CommandBuffer) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		if !command.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command buffer has been released"))
+		}
+		let rawCmd = command.state.raw
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		self.state.api.wgpuQueueSubmit(self.state.raw, 1, .Some(unsafe &rawCmd))
+		.Ok(.())
+	}
+
+	/// Releases the underlying `WGPUQueue`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuQueueRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Buffer ---
+
+struct BufferState {
+	api: ^Api
+	raw: WGPUBuffer
+}
+
+/// WebGPU GPU buffer handle. Release with `defer buffer.Release()`.
+pub struct Buffer {
+	state: ^BufferState
+}
+
+def Buffer {
+	/// Returns `true` if this buffer has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUBuffer` handle.
+
+	pub fun Raw(self) -> WGPUBuffer {
+		self.state.raw
+	}
+
+	/// Returns the size of this buffer in bytes (or `0` if released).
+
+	pub fun Size(self) -> U64 {
+		if !self.IsValid() {
+			return 0
+		}
+		self.state.api.wgpuBufferGetSize(self.state.raw)
+	}
+
+	/// Returns the `WGPUBufferUsage` bitmask of this buffer (or `WGPUBufferUsage_None` if released).
+
+	pub fun Usage(self) -> WGPUBufferUsage {
+		if !self.IsValid() {
+			return WGPUBufferUsage_None
+		}
+		self.state.api.wgpuBufferGetUsage(self.state.raw)
+	}
+
+	/// Returns the current `WGPUBufferMapState` of this buffer.
+
+	pub fun MapState(self) -> WGPUBufferMapState {
+		if !self.IsValid() {
+			return WGPUBufferMapState_Unmapped
+		}
+		self.state.api.wgpuBufferGetMapState(self.state.raw)
+	}
+
+	/// Unmaps a previously mapped buffer.
+
+	pub fun Unmap(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBufferUnmap(self.state.raw)
+		}
+	}
+
+	/// Explicitly destroys the GPU memory backing this buffer.
+
+	pub fun Destroy(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBufferDestroy(self.state.raw)
+		}
+	}
+
+	/// Releases the underlying `WGPUBuffer`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBufferRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- ShaderModule ---
+
+struct ShaderModuleState {
+	api: ^Api
+	raw: WGPUShaderModule
+}
+
+/// Compiled WebGPU shader module handle. Release with `defer shader.Release()`.
+pub struct ShaderModule {
+	state: ^ShaderModuleState
+}
+
+def ShaderModule {
+	/// Returns `true` if this shader module has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUShaderModule` handle.
+
+	pub fun Raw(self) -> WGPUShaderModule {
+		self.state.raw
+	}
+
+	/// Releases the underlying `WGPUShaderModule`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuShaderModuleRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- CommandEncoder & CommandBuffer ---
+
+struct CommandEncoderState {
+	api: ^Api
+	raw: WGPUCommandEncoder
+}
+
+/// WebGPU command encoder handle. Release with `defer encoder.Release()`.
+pub struct CommandEncoder {
+	state: ^CommandEncoderState
+}
+
+def CommandEncoder {
+	/// Returns `true` if this command encoder has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUCommandEncoder` handle.
+
+	pub fun Raw(self) -> WGPUCommandEncoder {
+		self.state.raw
+	}
+
+	/// Encodes a GPU-to-GPU buffer copy command.
+
+	pub fun CopyBufferToBuffer(
+		self,
+		src: Buffer,
+		srcOffset: U64,
+		dst: Buffer,
+		dstOffset: U64,
+		size: U64,
+	) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		if !src.IsValid() || !dst.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "source or destination buffer has been released"))
+		}
+		self.state.api.wgpuCommandEncoderCopyBufferToBuffer(
+			self.state.raw,
+			src.state.raw,
+			srcOffset,
+			dst.state.raw,
+			dstOffset,
+			size,
+		)
+		.Ok(.())
+	}
+
+	/// Encodes a zero-fill command over `[offset, offset + size)` in `buffer`.
+
+	pub fun ClearBuffer(self, buffer: Buffer, offset: U64, size: U64) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		if !buffer.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "target buffer has been released"))
+		}
+		self.state.api.wgpuCommandEncoderClearBuffer(self.state.raw, buffer.state.raw, offset, size)
+		.Ok(.())
+	}
+
+	/// Finishes recording and produces a submittable `CommandBuffer`.
+
+	pub fun Finish(self, label: String) -> CommandBuffer ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = WGPUCommandBufferDescriptor{ nextInChain: .None; label: labelView }
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		let raw = self.state.api.wgpuCommandEncoderFinish(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(CommandBuffer{ state: box CommandBufferState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuCommandEncoderFinish returned null"))
+		}
+	}
+
+	/// Releases the underlying `WGPUCommandEncoder`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuCommandEncoderRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+struct CommandBufferState {
+	api: ^Api
+	raw: WGPUCommandBuffer
+}
+
+/// Recorded WebGPU command buffer handle. Release with `defer cmd.Release()`.
+pub struct CommandBuffer {
+	state: ^CommandBufferState
+}
+
+def CommandBuffer {
+	/// Returns `true` if this command buffer has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUCommandBuffer` handle.
+
+	pub fun Raw(self) -> WGPUCommandBuffer {
+		self.state.raw
+	}
+
+	/// Releases the underlying `WGPUCommandBuffer`. Safe to call multiple times.
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuCommandBufferRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}

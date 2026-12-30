@@ -1,0 +1,376 @@
+//! Cross-platform `dynload`-backed dynamic WebGPU (`wgpu-native`) C API bindings.
+
+import dynload
+
+pub const ERR_LIBRARY_NOT_FOUND: I32 = -1
+pub const ERR_SYMBOL_NOT_FOUND: I32 = -2
+
+/// Error returned when loading the shared library or resolving a C symbol fails.
+pub struct LoadError {
+	pub code: I32
+	pub message: String
+}
+
+def LoadError {
+	pub fun New(code: I32, message: String) -> LoadError {
+		LoadError{ code: code; message: message }
+	}
+
+	pub fun ToString(self) -> String {
+		self.message
+	}
+}
+
+fun AppendUnique(list: List[String], item: String) {
+	if item == "" {
+		return
+	}
+	var i: I64 = 0
+	for i < list.Len() {
+		if list[i] == item {
+			return
+		}
+		i += 1
+	}
+	list.Push(item)
+}
+
+fun DefaultWgpuLibraryNames(osName: String) -> List[String] {
+	let list: List[String] = []
+	if osName == "windows" {
+		AppendUnique(list, "wgpu_native.dll")
+		AppendUnique(list, "libwgpu_native.dll")
+	} else if osName == "macos" || osName == "darwin" {
+		AppendUnique(list, "libwgpu_native.dylib")
+		AppendUnique(list, "/opt/homebrew/lib/libwgpu_native.dylib")
+		AppendUnique(list, "/usr/local/lib/libwgpu_native.dylib")
+	} else {
+		AppendUnique(list, "libwgpu_native.so")
+		AppendUnique(list, "/usr/lib/libwgpu_native.so")
+		AppendUnique(list, "/usr/local/lib/libwgpu_native.so")
+	}
+	list
+}
+
+/// Returns ordered candidate shared library names/paths for `osName`.
+/// An explicit non-empty `overridePath` is returned exclusively (no env/default fallback);
+/// an empty `overridePath` resolves `envPath` followed by platform defaults.
+pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String] {
+	let list: List[String] = []
+	if overridePath != "" {
+		AppendUnique(list, overridePath)
+		return list
+	}
+	AppendUnique(list, envPath)
+	for name in DefaultWgpuLibraryNames(osName) {
+		AppendUnique(list, name)
+	}
+	list
+}
+
+/// Returns candidate shared library paths for the current host, honoring `LIN_WGPU_LIB`.
+/// An explicit non-empty `overridePath` is used exclusively (no env/default fallback).
+pub fun CandidateLibraryPaths(overridePath: String) -> List[String] {
+	dynload.ResolveCandidates(overridePath, "LIN_WGPU_LIB", DefaultWgpuLibraryNames(dynload.HostOsName()))
+}
+
+fun MapDynError(err: dynload.DynError) -> LoadError {
+	match err.kind {
+		.SymbolNotFound => LoadError.New(ERR_SYMBOL_NOT_FOUND, err.message)
+		.InvalidSymbol => LoadError.New(ERR_SYMBOL_NOT_FOUND, err.message)
+		.InvalidPath => LoadError.New(ERR_LIBRARY_NOT_FOUND, err.message)
+		.Closed => LoadError.New(ERR_LIBRARY_NOT_FOUND, err.message)
+		.OpenFailed => LoadError.New(
+			ERR_LIBRARY_NOT_FOUND,
+			"unable to load wgpu_native shared library: " + err.message + "; set LIN_WGPU_LIB",
+		)
+		.NoCandidates => LoadError.New(
+			ERR_LIBRARY_NOT_FOUND,
+			"unable to load wgpu_native shared library: " + err.message + "; set LIN_WGPU_LIB",
+		)
+	}
+}
+
+pub const WGPUBufferUsage_None: U64 = 0
+pub const WGPUBufferUsage_MapRead: U64 = 1
+pub const WGPUBufferUsage_MapWrite: U64 = 2
+pub const WGPUBufferUsage_CopySrc: U64 = 4
+pub const WGPUBufferUsage_CopyDst: U64 = 8
+pub const WGPUBufferUsage_Index: U64 = 16
+pub const WGPUBufferUsage_Vertex: U64 = 32
+pub const WGPUBufferUsage_Uniform: U64 = 64
+pub const WGPUBufferUsage_Storage: U64 = 128
+pub const WGPUBufferUsage_Indirect: U64 = 256
+pub const WGPUBufferUsage_QueryResolve: U64 = 512
+pub const WGPUColorWriteMask_None: U64 = 0
+pub const WGPUColorWriteMask_Red: U64 = 1
+pub const WGPUColorWriteMask_Green: U64 = 2
+pub const WGPUColorWriteMask_Blue: U64 = 4
+pub const WGPUColorWriteMask_Alpha: U64 = 8
+pub const WGPUColorWriteMask_All: U64 = 15
+pub const WGPUMapMode_None: U64 = 0
+pub const WGPUMapMode_Read: U64 = 1
+pub const WGPUMapMode_Write: U64 = 2
+pub const WGPUShaderStage_None: U64 = 0
+pub const WGPUShaderStage_Vertex: U64 = 1
+pub const WGPUShaderStage_Fragment: U64 = 2
+pub const WGPUShaderStage_Compute: U64 = 4
+pub const WGPUTextureUsage_None: U64 = 0
+pub const WGPUTextureUsage_CopySrc: U64 = 1
+pub const WGPUTextureUsage_CopyDst: U64 = 2
+pub const WGPUTextureUsage_TextureBinding: U64 = 4
+pub const WGPUTextureUsage_StorageBinding: U64 = 8
+pub const WGPUTextureUsage_RenderAttachment: U64 = 16
+pub const WGPUTextureUsage_TransientAttachment: U64 = 32
+
+pub alias WGPUAdapterType = I32
+pub const WGPUAdapterType_DiscreteGPU: I32 = 1
+pub const WGPUAdapterType_IntegratedGPU: I32 = 2
+pub const WGPUAdapterType_CPU: I32 = 3
+pub const WGPUAdapterType_Unknown: I32 = 4
+pub const WGPUAdapterType_Force32: I32 = 2147483647
+
+pub alias WGPUAddressMode = I32
+pub const WGPUAddressMode_Undefined: I32 = 0
+pub const WGPUAddressMode_ClampToEdge: I32 = 1
+pub const WGPUAddressMode_Repeat: I32 = 2
+pub const WGPUAddressMode_MirrorRepeat: I32 = 3
+pub const WGPUAddressMode_Force32: I32 = 2147483647
+
+pub alias WGPUBackendType = I32
+pub const WGPUBackendType_Undefined: I32 = 0
+pub const WGPUBackendType_Null: I32 = 1
+pub const WGPUBackendType_WebGPU: I32 = 2
+pub const WGPUBackendType_D3D11: I32 = 3
+pub const WGPUBackendType_D3D12: I32 = 4
+pub const WGPUBackendType_Metal: I32 = 5
+pub const WGPUBackendType_Vulkan: I32 = 6
+pub const WGPUBackendType_OpenGL: I32 = 7
+pub const WGPUBackendType_OpenGLES: I32 = 8
+pub const WGPUBackendType_Force32: I32 = 2147483647
+
+pub alias WGPUBlendFactor = I32
+pub const WGPUBlendFactor_Undefined: I32 = 0
+pub const WGPUBlendFactor_Zero: I32 = 1
+pub const WGPUBlendFactor_One: I32 = 2
+pub const WGPUBlendFactor_Src: I32 = 3
+pub const WGPUBlendFactor_OneMinusSrc: I32 = 4
+pub const WGPUBlendFactor_SrcAlpha: I32 = 5
+pub const WGPUBlendFactor_OneMinusSrcAlpha: I32 = 6
+pub const WGPUBlendFactor_Dst: I32 = 7
+pub const WGPUBlendFactor_OneMinusDst: I32 = 8
+pub const WGPUBlendFactor_DstAlpha: I32 = 9
+pub const WGPUBlendFactor_OneMinusDstAlpha: I32 = 10
+pub const WGPUBlendFactor_SrcAlphaSaturated: I32 = 11
+pub const WGPUBlendFactor_Constant: I32 = 12
+pub const WGPUBlendFactor_OneMinusConstant: I32 = 13
+pub const WGPUBlendFactor_Src1: I32 = 14
+pub const WGPUBlendFactor_OneMinusSrc1: I32 = 15
+pub const WGPUBlendFactor_Src1Alpha: I32 = 16
+pub const WGPUBlendFactor_OneMinusSrc1Alpha: I32 = 17
+pub const WGPUBlendFactor_Force32: I32 = 2147483647
+
+pub alias WGPUBlendOperation = I32
+pub const WGPUBlendOperation_Undefined: I32 = 0
+pub const WGPUBlendOperation_Add: I32 = 1
+pub const WGPUBlendOperation_Subtract: I32 = 2
+pub const WGPUBlendOperation_ReverseSubtract: I32 = 3
+pub const WGPUBlendOperation_Min: I32 = 4
+pub const WGPUBlendOperation_Max: I32 = 5
+pub const WGPUBlendOperation_Force32: I32 = 2147483647
+
+pub alias WGPUBufferBindingType = I32
+pub const WGPUBufferBindingType_BindingNotUsed: I32 = 0
+pub const WGPUBufferBindingType_Undefined: I32 = 1
+pub const WGPUBufferBindingType_Uniform: I32 = 2
+pub const WGPUBufferBindingType_Storage: I32 = 3
+pub const WGPUBufferBindingType_ReadOnlyStorage: I32 = 4
+pub const WGPUBufferBindingType_Force32: I32 = 2147483647
+
+pub alias WGPUBufferMapState = I32
+pub const WGPUBufferMapState_Unmapped: I32 = 1
+pub const WGPUBufferMapState_Pending: I32 = 2
+pub const WGPUBufferMapState_Mapped: I32 = 3
+pub const WGPUBufferMapState_Force32: I32 = 2147483647
+
+pub alias WGPUCallbackMode = I32
+pub const WGPUCallbackMode_WaitAnyOnly: I32 = 1
+pub const WGPUCallbackMode_AllowProcessEvents: I32 = 2
+pub const WGPUCallbackMode_AllowSpontaneous: I32 = 3
+pub const WGPUCallbackMode_Force32: I32 = 2147483647
+
+pub alias WGPUCompareFunction = I32
+pub const WGPUCompareFunction_Undefined: I32 = 0
+pub const WGPUCompareFunction_Never: I32 = 1
+pub const WGPUCompareFunction_Less: I32 = 2
+pub const WGPUCompareFunction_Equal: I32 = 3
+pub const WGPUCompareFunction_LessEqual: I32 = 4
+pub const WGPUCompareFunction_Greater: I32 = 5
+pub const WGPUCompareFunction_NotEqual: I32 = 6
+pub const WGPUCompareFunction_GreaterEqual: I32 = 7
+pub const WGPUCompareFunction_Always: I32 = 8
+pub const WGPUCompareFunction_Force32: I32 = 2147483647
+
+pub alias WGPUCompilationInfoRequestStatus = I32
+pub const WGPUCompilationInfoRequestStatus_Success: I32 = 1
+pub const WGPUCompilationInfoRequestStatus_CallbackCancelled: I32 = 2
+pub const WGPUCompilationInfoRequestStatus_Force32: I32 = 2147483647
+
+pub alias WGPUCompilationMessageType = I32
+pub const WGPUCompilationMessageType_Error: I32 = 1
+pub const WGPUCompilationMessageType_Warning: I32 = 2
+pub const WGPUCompilationMessageType_Info: I32 = 3
+pub const WGPUCompilationMessageType_Force32: I32 = 2147483647
+
+pub alias WGPUComponentSwizzle = I32
+pub const WGPUComponentSwizzle_Undefined: I32 = 0
+pub const WGPUComponentSwizzle_Zero: I32 = 1
+pub const WGPUComponentSwizzle_One: I32 = 2
+pub const WGPUComponentSwizzle_R: I32 = 3
+pub const WGPUComponentSwizzle_G: I32 = 4
+pub const WGPUComponentSwizzle_B: I32 = 5
+pub const WGPUComponentSwizzle_A: I32 = 6
+pub const WGPUComponentSwizzle_Force32: I32 = 2147483647
+
+pub alias WGPUCompositeAlphaMode = I32
+pub const WGPUCompositeAlphaMode_Auto: I32 = 0
+pub const WGPUCompositeAlphaMode_Opaque: I32 = 1
+pub const WGPUCompositeAlphaMode_Premultiplied: I32 = 2
+pub const WGPUCompositeAlphaMode_Unpremultiplied: I32 = 3
+pub const WGPUCompositeAlphaMode_Inherit: I32 = 4
+pub const WGPUCompositeAlphaMode_Force32: I32 = 2147483647
+
+pub alias WGPUCreatePipelineAsyncStatus = I32
+pub const WGPUCreatePipelineAsyncStatus_Success: I32 = 1
+pub const WGPUCreatePipelineAsyncStatus_CallbackCancelled: I32 = 2
+pub const WGPUCreatePipelineAsyncStatus_ValidationError: I32 = 3
+pub const WGPUCreatePipelineAsyncStatus_InternalError: I32 = 4
+pub const WGPUCreatePipelineAsyncStatus_Force32: I32 = 2147483647
+
+pub alias WGPUCullMode = I32
+pub const WGPUCullMode_Undefined: I32 = 0
+pub const WGPUCullMode_None: I32 = 1
+pub const WGPUCullMode_Front: I32 = 2
+pub const WGPUCullMode_Back: I32 = 3
+pub const WGPUCullMode_Force32: I32 = 2147483647
+
+pub alias WGPUDeviceLostReason = I32
+pub const WGPUDeviceLostReason_Unknown: I32 = 1
+pub const WGPUDeviceLostReason_Destroyed: I32 = 2
+pub const WGPUDeviceLostReason_CallbackCancelled: I32 = 3
+pub const WGPUDeviceLostReason_FailedCreation: I32 = 4
+pub const WGPUDeviceLostReason_Force32: I32 = 2147483647
+
+pub alias WGPUErrorFilter = I32
+pub const WGPUErrorFilter_Validation: I32 = 1
+pub const WGPUErrorFilter_OutOfMemory: I32 = 2
+pub const WGPUErrorFilter_Internal: I32 = 3
+pub const WGPUErrorFilter_Force32: I32 = 2147483647
+
+pub alias WGPUErrorType = I32
+pub const WGPUErrorType_NoError: I32 = 1
+pub const WGPUErrorType_Validation: I32 = 2
+pub const WGPUErrorType_OutOfMemory: I32 = 3
+pub const WGPUErrorType_Internal: I32 = 4
+pub const WGPUErrorType_Unknown: I32 = 5
+pub const WGPUErrorType_Force32: I32 = 2147483647
+
+pub alias WGPUFeatureLevel = I32
+pub const WGPUFeatureLevel_Undefined: I32 = 0
+pub const WGPUFeatureLevel_Compatibility: I32 = 1
+pub const WGPUFeatureLevel_Core: I32 = 2
+pub const WGPUFeatureLevel_Force32: I32 = 2147483647
+
+pub alias WGPUFeatureName = I32
+pub const WGPUFeatureName_CoreFeaturesAndLimits: I32 = 1
+pub const WGPUFeatureName_DepthClipControl: I32 = 2
+pub const WGPUFeatureName_Depth32FloatStencil8: I32 = 3
+pub const WGPUFeatureName_TextureCompressionBC: I32 = 4
+pub const WGPUFeatureName_TextureCompressionBCSliced3D: I32 = 5
+pub const WGPUFeatureName_TextureCompressionETC2: I32 = 6
+pub const WGPUFeatureName_TextureCompressionASTC: I32 = 7
+pub const WGPUFeatureName_TextureCompressionASTCSliced3D: I32 = 8
+pub const WGPUFeatureName_TimestampQuery: I32 = 9
+pub const WGPUFeatureName_IndirectFirstInstance: I32 = 10
+pub const WGPUFeatureName_ShaderF16: I32 = 11
+pub const WGPUFeatureName_RG11B10UfloatRenderable: I32 = 12
+pub const WGPUFeatureName_BGRA8UnormStorage: I32 = 13
+pub const WGPUFeatureName_Float32Filterable: I32 = 14
+pub const WGPUFeatureName_Float32Blendable: I32 = 15
+pub const WGPUFeatureName_ClipDistances: I32 = 16
+pub const WGPUFeatureName_DualSourceBlending: I32 = 17
+pub const WGPUFeatureName_Subgroups: I32 = 18
+pub const WGPUFeatureName_TextureFormatsTier1: I32 = 19
+pub const WGPUFeatureName_TextureFormatsTier2: I32 = 20
+pub const WGPUFeatureName_PrimitiveIndex: I32 = 21
+pub const WGPUFeatureName_TextureComponentSwizzle: I32 = 22
+pub const WGPUFeatureName_SubgroupSizeControl: I32 = 23
+pub const WGPUFeatureName_TextureCompressionUnaligned: I32 = 24
+pub const WGPUFeatureName_AtomicVec2uMinMax: I32 = 25
+pub const WGPUFeatureName_Force32: I32 = 2147483647
+
+pub alias WGPUFilterMode = I32
+pub const WGPUFilterMode_Undefined: I32 = 0
+pub const WGPUFilterMode_Nearest: I32 = 1
+pub const WGPUFilterMode_Linear: I32 = 2
+pub const WGPUFilterMode_Force32: I32 = 2147483647
+
+pub alias WGPUFrontFace = I32
+pub const WGPUFrontFace_Undefined: I32 = 0
+pub const WGPUFrontFace_CCW: I32 = 1
+pub const WGPUFrontFace_CW: I32 = 2
+pub const WGPUFrontFace_Force32: I32 = 2147483647
+
+pub alias WGPUIndexFormat = I32
+pub const WGPUIndexFormat_Undefined: I32 = 0
+pub const WGPUIndexFormat_Uint16: I32 = 1
+pub const WGPUIndexFormat_Uint32: I32 = 2
+pub const WGPUIndexFormat_Force32: I32 = 2147483647
+
+pub alias WGPUInstanceFeatureName = I32
+pub const WGPUInstanceFeatureName_TimedWaitAny: I32 = 1
+pub const WGPUInstanceFeatureName_ShaderSourceSPIRV: I32 = 2
+pub const WGPUInstanceFeatureName_MultipleDevicesPerAdapter: I32 = 3
+pub const WGPUInstanceFeatureName_Force32: I32 = 2147483647
+
+pub alias WGPULoadOp = I32
+pub const WGPULoadOp_Undefined: I32 = 0
+pub const WGPULoadOp_Load: I32 = 1
+pub const WGPULoadOp_Clear: I32 = 2
+pub const WGPULoadOp_Force32: I32 = 2147483647
+
+pub alias WGPUMapAsyncStatus = I32
+pub const WGPUMapAsyncStatus_Success: I32 = 1
+pub const WGPUMapAsyncStatus_CallbackCancelled: I32 = 2
+pub const WGPUMapAsyncStatus_Error: I32 = 3
+pub const WGPUMapAsyncStatus_Aborted: I32 = 4
+pub const WGPUMapAsyncStatus_Force32: I32 = 2147483647
+
+pub alias WGPUMipmapFilterMode = I32
+pub const WGPUMipmapFilterMode_Undefined: I32 = 0
+pub const WGPUMipmapFilterMode_Nearest: I32 = 1
+pub const WGPUMipmapFilterMode_Linear: I32 = 2
+pub const WGPUMipmapFilterMode_Force32: I32 = 2147483647
+
+pub alias WGPUOptionalBool = I32
+pub const WGPUOptionalBool_False: I32 = 0
+pub const WGPUOptionalBool_True: I32 = 1
+pub const WGPUOptionalBool_Undefined: I32 = 2
+pub const WGPUOptionalBool_Force32: I32 = 2147483647
+
+pub alias WGPUPopErrorScopeStatus = I32
+pub const WGPUPopErrorScopeStatus_Success: I32 = 1
+pub const WGPUPopErrorScopeStatus_CallbackCancelled: I32 = 2
+pub const WGPUPopErrorScopeStatus_Error: I32 = 3
+pub const WGPUPopErrorScopeStatus_Force32: I32 = 2147483647
+
+pub alias WGPUPowerPreference = I32
+pub const WGPUPowerPreference_Undefined: I32 = 0
+pub const WGPUPowerPreference_LowPower: I32 = 1
+pub const WGPUPowerPreference_HighPerformance: I32 = 2
+pub const WGPUPowerPreference_Force32: I32 = 2147483647
+
+pub alias WGPUPredefinedColorSpace = I32
+pub const WGPUPredefinedColorSpace_SRGB: I32 = 1
+pub const WGPUPredefinedColorSpace_DisplayP3: I32 = 2
+pub const WGPUPredefinedColorSpace_Force32: I32 = 2147483647
