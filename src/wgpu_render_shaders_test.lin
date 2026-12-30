@@ -1,0 +1,395 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.os
+import std.testing
+
+const SDF_QUAD_WGSL: String = """
+	struct Viewport {
+		size: vec2<f32>,
+		_pad: vec2<f32>,
+	};
+
+	@group(0) @binding(0) var<uniform> vp: Viewport;
+
+	struct QuadIn {
+		@location(0) rect: vec4<f32>,
+		@location(1) color: vec4<f32>,
+		@location(2) params: vec4<f32>,
+	};
+
+	struct QuadOut {
+		@builtin(position) pos: vec4<f32>,
+		@location(0) localPos: vec2<f32>,
+		@location(1) halfSize: vec2<f32>,
+		@location(2) color: vec4<f32>,
+		@location(3) params: vec4<f32>,
+	};
+
+	@vertex
+	fn vs_main(@builtin(vertex_index) vid: u32, inst: QuadIn) -> QuadOut {
+		var corners = array<vec2<f32>, 6>(
+			vec2<f32>(0.0, 0.0),
+			vec2<f32>(1.0, 0.0),
+			vec2<f32>(0.0, 1.0),
+			vec2<f32>(1.0, 0.0),
+			vec2<f32>(1.0, 1.0),
+			vec2<f32>(0.0, 1.0),
+		);
+		let uv = corners[vid];
+		let pad = inst.params.y + abs(inst.params.z) + 2.0;
+		let boxMin = inst.rect.xy - vec2<f32>(pad, pad);
+		let boxSize = inst.rect.zw + vec2<f32>(pad * 2.0, pad * 2.0);
+		let px = boxMin + uv * boxSize;
+		let ndc = vec2<f32>(px.x / vp.size.x * 2.0 - 1.0, 1.0 - px.y / vp.size.y * 2.0);
+		let center = inst.rect.xy + inst.rect.zw * 0.5;
+		var out: QuadOut;
+		out.pos = vec4<f32>(ndc, 0.0, 1.0);
+		out.localPos = px - center;
+		out.halfSize = inst.rect.zw * 0.5;
+		out.color = inst.color;
+		out.params = inst.params;
+		return out;
+	}
+
+	fn sdRoundedBox(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+		let q = abs(p) - b + vec2<f32>(r, r);
+		return length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
+	}
+
+	@fragment
+	fn fs_main(in: QuadOut) -> @location(0) vec4<f32> {
+		let r = min(in.params.x, min(in.halfSize.x, in.halfSize.y));
+		let dist = sdRoundedBox(in.localPos, in.halfSize, r);
+		let fillMask = 1.0 - smoothstep(-0.75, 0.75, dist);
+		let shadowOffset = vec2<f32>(0.0, in.params.z);
+		let shadowDist = sdRoundedBox(in.localPos - shadowOffset, in.halfSize, r);
+		let blur = max(in.params.y, 1.0);
+		let shadowMask = (1.0 - smoothstep(-blur * 0.25, blur, shadowDist)) * in.params.w;
+		let fillAlpha = in.color.a * fillMask;
+		let shadowAlpha = shadowMask * (1.0 - fillAlpha);
+		let outAlpha = fillAlpha + shadowAlpha;
+		if outAlpha <= 0.001 {
+			discard;
+		}
+		let rgb = (in.color.rgb * fillAlpha) / outAlpha;
+		return vec4<f32>(rgb, outAlpha);
+	}
+	"""
+
+const SPRITE_ATLAS_WGSL: String = """
+	struct Viewport {
+		size: vec2<f32>,
+		_pad: vec2<f32>,
+	};
+
+	@group(0) @binding(0) var<uniform> vp: Viewport;
+	@group(0) @binding(1) var atlasTex: texture_2d<f32>;
+	@group(0) @binding(2) var atlasSampler: sampler;
+
+	struct SpriteIn {
+		@location(0) dstRect: vec4<f32>,
+		@location(1) uvRect: vec4<f32>,
+		@location(2) tint: vec4<f32>,
+	};
+
+	struct SpriteOut {
+		@builtin(position) pos: vec4<f32>,
+		@location(0) uv: vec2<f32>,
+		@location(1) tint: vec4<f32>,
+	};
+
+	@vertex
+	fn vs_main(@builtin(vertex_index) vid: u32, inst: SpriteIn) -> SpriteOut {
+		var corners = array<vec2<f32>, 6>(
+			vec2<f32>(0.0, 0.0),
+			vec2<f32>(1.0, 0.0),
+			vec2<f32>(0.0, 1.0),
+			vec2<f32>(1.0, 0.0),
+			vec2<f32>(1.0, 1.0),
+			vec2<f32>(0.0, 1.0),
+		);
+		let c = corners[vid];
+		let px = inst.dstRect.xy + c * inst.dstRect.zw;
+		let ndc = vec2<f32>(px.x / vp.size.x * 2.0 - 1.0, 1.0 - px.y / vp.size.y * 2.0);
+		var out: SpriteOut;
+		out.pos = vec4<f32>(ndc, 0.0, 1.0);
+		out.uv = mix(inst.uvRect.xy, inst.uvRect.zw, c);
+		out.tint = inst.tint;
+		return out;
+	}
+
+	@fragment
+	fn fs_main(in: SpriteOut) -> @location(0) vec4<f32> {
+		let texel = textureSample(atlasTex, atlasSampler, in.uv);
+		let a = texel.a * in.tint.a;
+		if a <= 0.001 {
+			discard;
+		}
+		return vec4<f32>(texel.rgb * in.tint.rgb, a);
+	}
+	"""
+
+fun PushF32LE(dst: List[U8], v: F32) {
+	let bits = v.ToBits()
+	dst.Push((bits & 0xFF) as U8)
+	dst.Push(((bits >> 8) & 0xFF) as U8)
+	dst.Push(((bits >> 16) & 0xFF) as U8)
+	dst.Push(((bits >> 24) & 0xFF) as U8)
+}
+
+fun BuildGlyphAtlasRGBA8(size: I64) -> List[U8] {
+	let bytes = List[U8].WithCapacity(size * size * 4)
+	var y: I64 = 0
+	for y < size {
+		var x: I64 = 0
+		for x < size {
+			let gx = x % 16
+			let gy = y % 16
+			let stroke = (gx >= 3 && gx <= 12 && (gy == 3 || gy == 8 || gy == 12)) ||
+				(gy >= 3 && gy <= 12 && (gx == 3 || gx == 12))
+			if stroke {
+				bytes.Push(255)
+				bytes.Push(255)
+				bytes.Push(255)
+				bytes.Push(255)
+			} else {
+				bytes.Push(220)
+				bytes.Push(230)
+				bytes.Push(255)
+				bytes.Push(96)
+			}
+			x += 1
+		}
+		y += 1
+	}
+	bytes
+}
+
+fun BuildQuadInstances(count: I64, width: F32, height: F32) -> List[U8] {
+	let out = List[U8].WithCapacity(count * 48)
+	let cols: I64 = 12
+	let cellW = (width - 80.0f32) / cols as F32
+	let cellH = (height - 80.0f32) / 10.0f32
+	var i: I64 = 0
+	for i < count {
+		let col = i % cols
+		let row = i / cols
+		PushF32LE(out, 40.0f32 + col as F32 * cellW)
+		PushF32LE(out, 40.0f32 + row as F32 * cellH)
+		PushF32LE(out, cellW - 14.0f32)
+		PushF32LE(out, cellH - 14.0f32)
+		PushF32LE(out, 0.22f32 + col as F32 / 16.0f32)
+		PushF32LE(out, 0.45f32 + row as F32 / 20.0f32)
+		PushF32LE(out, 0.85f32)
+		PushF32LE(out, 0.92f32)
+		PushF32LE(out, 12.0f32)
+		PushF32LE(out, 8.0f32)
+		PushF32LE(out, 4.0f32)
+		PushF32LE(out, 0.35f32)
+		i += 1
+	}
+	out
+}
+
+fun BuildSpriteInstances(count: I64, width: F32, height: F32) -> List[U8] {
+	let out = List[U8].WithCapacity(count * 48)
+	let cols: I64 = 25
+	let stepX = (width - 100.0f32) / cols as F32
+	let stepY = (height - 100.0f32) / 20.0f32
+	var i: I64 = 0
+	for i < count {
+		let col = i % cols
+		let row = i / cols
+		PushF32LE(out, 50.0f32 + col as F32 * stepX)
+		PushF32LE(out, 50.0f32 + row as F32 * stepY)
+		PushF32LE(out, 22.0f32)
+		PushF32LE(out, 26.0f32)
+		let cellX = (i % 16) as F32 / 16.0f32
+		let cellY = (i / 16 % 16) as F32 / 16.0f32
+		PushF32LE(out, cellX)
+		PushF32LE(out, cellY)
+		PushF32LE(out, cellX + 1.0f32 / 16.0f32)
+		PushF32LE(out, cellY + 1.0f32 / 16.0f32)
+		PushF32LE(out, 0.98f32)
+		PushF32LE(out, 0.88f32)
+		PushF32LE(out, 0.35f32)
+		PushF32LE(out, 0.95f32)
+		i += 1
+	}
+	out
+}
+
+fun MakeInstanceAttrs() -> Array[WGPUVertexAttribute, 3] {
+	[
+		WGPUVertexAttribute{
+			nextInChain: .None
+			format: WGPUVertexFormat_Float32x4
+			offset: 0
+			shaderLocation: 0
+		},
+		WGPUVertexAttribute{
+			nextInChain: .None
+			format: WGPUVertexFormat_Float32x4
+			offset: 16
+			shaderLocation: 1
+		},
+		WGPUVertexAttribute{
+			nextInChain: .None
+			format: WGPUVertexFormat_Float32x4
+			offset: 32
+			shaderLocation: 2
+		},
+	]
+}
+
+fun CreateInstancedPipeline(
+	device: Device,
+	label: String,
+	layout: PipelineLayout,
+	shader: ShaderModule,
+	format: WGPUTextureFormat,
+) -> RenderPipeline ! WgpuError {
+	let labelView = AllocStringView(label)
+	defer FreeStringView(labelView)
+	let vsEntry = AllocStringView("vs_main")
+	defer FreeStringView(vsEntry)
+	let fsEntry = AllocStringView("fs_main")
+	defer FreeStringView(fsEntry)
+	let attrs = MakeInstanceAttrs()
+	// SAFETY: attrs lives on this stack frame for the duration of the synchronous pipeline creation call.
+	let attrsPtr = unsafe &attrs[0]
+	let vbufLayout = WGPUVertexBufferLayout{
+		nextInChain: .None
+		stepMode: WGPUVertexStepMode_Instance
+		arrayStride: 48
+		attributeCount: 3
+		attributes: .Some(attrsPtr)
+	}
+	let blend = MakeAlphaBlendState()
+	// SAFETY: blend lives on this stack frame for the duration of the synchronous pipeline creation call.
+	let blendPtr = unsafe &blend
+	let colorTarget = WGPUColorTargetState{
+		nextInChain: .None
+		format: format
+		blend: .Some(blendPtr)
+		writeMask: WGPUColorWriteMask_All
+	}
+	// SAFETY: colorTarget lives on this stack frame for the duration of the synchronous pipeline creation call.
+	let targetPtr = unsafe &colorTarget
+	let fragState = WGPUFragmentState{
+		nextInChain: .None
+		module: shader.Raw()
+		entryPoint: fsEntry
+		constantCount: 0
+		constants: .None
+		targetCount: 1
+		targets: .Some(targetPtr)
+	}
+	// SAFETY: vbufLayout lives on this stack frame for the duration of the synchronous pipeline creation call.
+	let vbufPtr = unsafe &vbufLayout
+	// SAFETY: fragState lives on this stack frame for the duration of the synchronous pipeline creation call.
+	let fragPtr = unsafe &fragState
+	let desc = WGPURenderPipelineDescriptor{
+		nextInChain: .None
+		label: labelView
+		layout: layout.Raw()
+		vertex: WGPUVertexState{
+			nextInChain: .None
+			module: shader.Raw()
+			entryPoint: vsEntry
+			constantCount: 0
+			constants: .None
+			bufferCount: 1
+			buffers: .Some(vbufPtr)
+		}
+		primitive: WGPUPrimitiveState{
+			nextInChain: .None
+			topology: WGPUPrimitiveTopology_TriangleList
+			stripIndexFormat: WGPUIndexFormat_Undefined
+			frontFace: WGPUFrontFace_CCW
+			cullMode: WGPUCullMode_None
+			unclippedDepth: WGPU_FALSE_VALUE
+		}
+		depthStencil: .None
+		multisample: WGPUMultisampleState{
+			nextInChain: .None
+			count: 1
+			mask: 0xFFFFFFFF
+			alphaToCoverageEnabled: WGPU_FALSE_VALUE
+		}
+		fragment: .Some(fragPtr)
+	}
+	device.CreateRenderPipeline(desc)
+}
+
+fun EmptyBufferBindingLayout() -> WGPUBufferBindingLayout {
+	WGPUBufferBindingLayout{
+		nextInChain: .None
+		type_: WGPUBufferBindingType_BindingNotUsed
+		hasDynamicOffset: WGPU_FALSE_VALUE
+		minBindingSize: 0
+	}
+}
+
+fun EmptySamplerBindingLayout() -> WGPUSamplerBindingLayout {
+	WGPUSamplerBindingLayout{ nextInChain: .None; type_: WGPUSamplerBindingType_BindingNotUsed }
+}
+
+fun EmptyTextureBindingLayout() -> WGPUTextureBindingLayout {
+	WGPUTextureBindingLayout{
+		nextInChain: .None
+		sampleType: WGPUTextureSampleType_BindingNotUsed
+		viewDimension: WGPUTextureViewDimension_Undefined
+		multisampled: WGPU_FALSE_VALUE
+	}
+}
+
+fun EmptyStorageTextureBindingLayout() -> WGPUStorageTextureBindingLayout {
+	WGPUStorageTextureBindingLayout{
+		nextInChain: .None
+		access: WGPUStorageTextureAccess_BindingNotUsed
+		format: WGPUTextureFormat_Undefined
+		viewDimension: WGPUTextureViewDimension_Undefined
+	}
+}
+
+@Test
+fun TestSurfaceConfigAndLoaderEnvCandidates(t: ^testing.Test) {
+	let cfg = SurfaceConfig.Default(2240, 1480, WGPUTextureFormat_BGRA8Unorm)
+	t.Equal(cfg.width, 2240 as U32)
+	t.Equal(cfg.height, 1480 as U32)
+	t.Equal(cfg.format, WGPUTextureFormat_BGRA8Unorm)
+	t.Equal(cfg.usage, WGPUTextureUsage_RenderAttachment)
+	t.Equal(cfg.presentMode, WGPUPresentMode_Fifo)
+	t.Equal(cfg.alphaMode, WGPUCompositeAlphaMode_Auto)
+
+	t.Equal(SurfaceTextureStatusName(WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal), "SuccessOptimal")
+	t.Equal(SurfaceTextureStatusName(WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal), "SuccessSuboptimal")
+	t.Equal(SurfaceTextureStatusName(WGPUSurfaceGetCurrentTextureStatus_Outdated), "Outdated")
+	t.Equal(SurfaceTextureStatusName(WGPUSurfaceGetCurrentTextureStatus_Lost), "Lost")
+
+	let blend = MakeAlphaBlendState()
+	t.Equal(blend.color.srcFactor, WGPUBlendFactor_SrcAlpha)
+	t.Equal(blend.color.dstFactor, WGPUBlendFactor_OneMinusSrcAlpha)
+
+	let prev = os.LookupEnv("WGPU_NATIVE_PATH")
+	defer {
+		match prev {
+			.Some(v) => {
+				_ = os.SetEnv("WGPU_NATIVE_PATH", v)
+			}
+			.None => {
+				_ = os.UnsetEnv("WGPU_NATIVE_PATH")
+			}
+		}
+	}
+	_ = os.SetEnv("WGPU_NATIVE_PATH", "custom_wgpu_native_env.dylib")
+	let cands = CandidateLibraryPaths("")
+	var foundEnv = false
+	for c in cands {
+		if c == "custom_wgpu_native_env.dylib" {
+			foundEnv = true
+		}
+	}
+	t.Assert(foundEnv)
+}

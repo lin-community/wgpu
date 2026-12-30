@@ -1,0 +1,335 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+import std.time
+
+fun SubmitBenchFrame(
+	device: Device,
+	queue: Queue,
+	targetView: TextureView,
+	width: U32,
+	height: U32,
+	clearColor: WGPUColor,
+	quadPipe: RenderPipeline,
+	quadBg: BindGroup,
+	quadBuf: Buffer,
+	quadBytes: U64,
+	spritePipe: RenderPipeline,
+	spriteBg: BindGroup,
+	spriteBuf: Buffer,
+	spriteBytes: U64,
+) -> Unit ! WgpuError {
+	let enc = try device.CreateCommandEncoder("bench-frame")
+	defer enc.Release()
+	let pass = try enc.BeginRenderPass("bench-pass", targetView, WGPULoadOp_Clear, WGPUStoreOp_Store, clearColor)
+	try pass.SetScissorRect(0, 0, width, height)
+	try pass.SetPipeline(quadPipe)
+	try pass.SetBindGroup(0, quadBg)
+	try pass.SetVertexBuffer(0, quadBuf, 0, quadBytes)
+	try pass.Draw(6, 120, 0, 0)
+	try pass.SetPipeline(spritePipe)
+	try pass.SetBindGroup(0, spriteBg)
+	try pass.SetVertexBuffer(0, spriteBuf, 0, spriteBytes)
+	try pass.Draw(6, 500, 0, 0)
+	try pass.End()
+	pass.Release()
+	let cmd = try enc.Finish("bench-cmd")
+	defer cmd.Release()
+	queue.SubmitOne(cmd)
+}
+
+fun RunLiveMetal120HzBenchmark(t: ^testing.Test) -> Unit ! WgpuError {
+	let inst = try Instance.Create()
+	defer inst.Release()
+
+	let adapter = try inst.RequestDefaultAdapter()
+	defer adapter.Release()
+	let info = try adapter.GetInfo()
+
+	let device = try adapter.RequestDevice("metal-120hz-bench")
+	defer device.Release()
+	let queue = try device.GetQueue()
+	defer queue.Release()
+
+	let width: U32 = 2240
+	let height: U32 = 1480
+	let format = WGPUTextureFormat_RGBA8Unorm
+
+	let targetTex = try device.CreateTexture(
+		"offscreen-2240x1480",
+		width,
+		height,
+		format,
+		WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
+	)
+	defer targetTex.Release()
+	t.Equal(targetTex.Width(), width)
+	t.Equal(targetTex.Height(), height)
+	t.Equal(targetTex.Format(), format)
+	let targetView = try targetTex.CreateView("offscreen-view")
+	defer targetView.Release()
+
+	let atlasSize: U32 = 256
+	let atlasTex = try device.CreateTexture(
+		"glyph-atlas-256",
+		atlasSize,
+		atlasSize,
+		format,
+		WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst,
+	)
+	defer atlasTex.Release()
+	let atlasBytes = BuildGlyphAtlasRGBA8(atlasSize as I64)
+	try queue.WriteTexture(atlasTex, atlasBytes, atlasSize * 4, atlasSize, atlasSize, atlasSize)
+	let atlasView = try atlasTex.CreateView("glyph-atlas-view")
+	defer atlasView.Release()
+	let sampler = try device.CreateSampler(
+		"atlas-sampler",
+		WGPUFilterMode_Linear,
+		WGPUFilterMode_Linear,
+		WGPUAddressMode_ClampToEdge,
+	)
+	defer sampler.Release()
+
+	let vpBytes: List[U8] = []
+	PushF32LE(vpBytes, width as F32)
+	PushF32LE(vpBytes, height as F32)
+	PushF32LE(vpBytes, 0.0f32)
+	PushF32LE(vpBytes, 0.0f32)
+	let vpBuf = try device.CreateBuffer("viewport-ubo", 16, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst, false)
+	defer vpBuf.Release()
+	try queue.WriteBuffer(vpBuf, 0, vpBytes)
+
+	let quadData = BuildQuadInstances(120, width as F32, height as F32)
+	let quadBuf = try device.CreateBuffer(
+		"quad-instances",
+		quadData.Len() as U64,
+		WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst,
+		false,
+	)
+	defer quadBuf.Release()
+	try queue.WriteBuffer(quadBuf, 0, quadData)
+
+	let spriteData = BuildSpriteInstances(500, width as F32, height as F32)
+	let spriteBuf = try device.CreateBuffer(
+		"sprite-instances",
+		spriteData.Len() as U64,
+		WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst,
+		false,
+	)
+	defer spriteBuf.Release()
+	try queue.WriteBuffer(spriteBuf, 0, spriteData)
+
+	let uboLayoutEntry = WGPUBindGroupLayoutEntry{
+		nextInChain: .None
+		binding: 0
+		visibility: WGPUShaderStage_Vertex
+		bindingArraySize: 0
+		buffer: WGPUBufferBindingLayout{
+			nextInChain: .None
+			type_: WGPUBufferBindingType_Uniform
+			hasDynamicOffset: WGPU_FALSE_VALUE
+			minBindingSize: 16
+		}
+		sampler: EmptySamplerBindingLayout()
+		texture: EmptyTextureBindingLayout()
+		storageTexture: EmptyStorageTextureBindingLayout()
+	}
+	let quadBgl = try device.CreateBindGroupLayout("quad-bgl", [uboLayoutEntry])
+	defer quadBgl.Release()
+
+	let uboEntry = WGPUBindGroupEntry{
+		nextInChain: .None
+		binding: 0
+		buffer: vpBuf.Raw()
+		offset: 0
+		size: 16
+		sampler: .None
+		textureView: .None
+	}
+	let quadBg = try device.CreateBindGroup("quad-bg", quadBgl, [uboEntry])
+	defer quadBg.Release()
+
+	let spriteBgl = try device.CreateBindGroupLayout("sprite-bgl", [
+		uboLayoutEntry,
+		WGPUBindGroupLayoutEntry{
+			nextInChain: .None
+			binding: 1
+			visibility: WGPUShaderStage_Fragment
+			bindingArraySize: 0
+			buffer: EmptyBufferBindingLayout()
+			sampler: EmptySamplerBindingLayout()
+			texture: WGPUTextureBindingLayout{
+				nextInChain: .None
+				sampleType: WGPUTextureSampleType_Float
+				viewDimension: WGPUTextureViewDimension_2D
+				multisampled: WGPU_FALSE_VALUE
+			}
+			storageTexture: EmptyStorageTextureBindingLayout()
+		},
+		WGPUBindGroupLayoutEntry{
+			nextInChain: .None
+			binding: 2
+			visibility: WGPUShaderStage_Fragment
+			bindingArraySize: 0
+			buffer: EmptyBufferBindingLayout()
+			sampler: WGPUSamplerBindingLayout{ nextInChain: .None; type_: WGPUSamplerBindingType_Filtering }
+			texture: EmptyTextureBindingLayout()
+			storageTexture: EmptyStorageTextureBindingLayout()
+		},
+	])
+	defer spriteBgl.Release()
+
+	let spriteBg = try device.CreateBindGroup("sprite-bg", spriteBgl, [
+		uboEntry,
+		WGPUBindGroupEntry{
+			nextInChain: .None
+			binding: 1
+			buffer: .None
+			offset: 0
+			size: 0
+			sampler: .None
+			textureView: atlasView.Raw()
+		},
+		WGPUBindGroupEntry{
+			nextInChain: .None
+			binding: 2
+			buffer: .None
+			offset: 0
+			size: 0
+			sampler: sampler.Raw()
+			textureView: .None
+		},
+	])
+	defer spriteBg.Release()
+
+	let quadLayout = try device.CreatePipelineLayout("quad-layout", [quadBgl])
+	defer quadLayout.Release()
+	let spriteLayout = try device.CreatePipelineLayout("sprite-layout", [spriteBgl])
+	defer spriteLayout.Release()
+
+	let quadShader = try device.CreateShaderModuleWGSL("sdf-quad-wgsl", SDF_QUAD_WGSL)
+	defer quadShader.Release()
+	let spriteShader = try device.CreateShaderModuleWGSL("sprite-atlas-wgsl", SPRITE_ATLAS_WGSL)
+	defer spriteShader.Release()
+
+	let quadPipe = try CreateInstancedPipeline(device, "sdf-quad-pipe", quadLayout, quadShader, format)
+	defer quadPipe.Release()
+	let spritePipe = try CreateInstancedPipeline(device, "sprite-atlas-pipe", spriteLayout, spriteShader, format)
+	defer spritePipe.Release()
+
+	let clearColor = WGPUColor{
+		r: 0.04
+		g: 0.05
+		b: 0.08
+		a: 1.0
+	}
+	let quadByteLen = quadData.Len() as U64
+	let spriteByteLen = spriteData.Len() as U64
+
+	var w: I32 = 0
+	for w < 2 {
+		try SubmitBenchFrame(
+			device,
+			queue,
+			targetView,
+			width,
+			height,
+			clearColor,
+			quadPipe,
+			quadBg,
+			quadBuf,
+			quadByteLen,
+			spritePipe,
+			spriteBg,
+			spriteBuf,
+			spriteByteLen,
+		)
+		w += 1
+	}
+	try queue.WaitSubmittedWorkDone(inst)
+
+	let frameCount: I32 = 60
+	let startNanos = time.NowNanos()
+	var f: I32 = 0
+	for f < frameCount {
+		try SubmitBenchFrame(
+			device,
+			queue,
+			targetView,
+			width,
+			height,
+			clearColor,
+			quadPipe,
+			quadBg,
+			quadBuf,
+			quadByteLen,
+			spritePipe,
+			spriteBg,
+			spriteBuf,
+			spriteByteLen,
+		)
+		f += 1
+	}
+	try queue.WaitSubmittedWorkDone(inst)
+	let elapsedNanos = time.ElapsedNanos(startNanos)
+	let msPerFrame = elapsedNanos as F64 / frameCount as F64 / 1000000.0
+	Println("[wgpu Metal 120Hz bench] adapter=" + info.ToString() +
+		" res=2240x1480 quads=120 sprites=500 frames=60 avg=" + msPerFrame.ToString() + " ms/frame")
+	t.Assert(msPerFrame > 0.0)
+
+	// Readback rendered 2240x1480 RGBA8 pixels and verify non-zero rasterized output.
+	let bytesPerRow = width * 4
+	let readbackSize = bytesPerRow as U64 * height as U64
+	let readbackBuf = try device.CreateBuffer(
+		"readback-2240x1480",
+		readbackSize,
+		WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead,
+		false,
+	)
+	defer readbackBuf.Release()
+
+	let copyEnc = try device.CreateCommandEncoder("readback-copy")
+	defer copyEnc.Release()
+	try copyEnc.CopyTextureToBuffer(targetTex, readbackBuf, bytesPerRow, height, width, height)
+	let copyCmd = try copyEnc.Finish("readback-cmd")
+	defer copyCmd.Release()
+	try queue.SubmitOne(copyCmd)
+
+	let pixels = try readbackBuf.MapReadBytes(inst, 0, readbackSize as USize)
+	t.Equal(pixels.Len(), readbackSize as I64)
+
+	let clearR: U8 = 10
+	let clearG: U8 = 13
+	let clearB: U8 = 20
+	var litPixels: I64 = 0
+	var sy: I64 = 60
+	for sy < height as I64 - 60 {
+		var sx: I64 = 60
+		for sx < width as I64 - 60 {
+			let idx = (sy * width as I64 + sx) * 4
+			let r = pixels[idx]
+			let g = pixels[idx + 1]
+			let b = pixels[idx + 2]
+			let a = pixels[idx + 3]
+			if a > 0 && (r > clearR + 15 || g > clearG + 15 || b > clearB + 15) {
+				litPixels += 1
+			}
+			sx += 32
+		}
+		sy += 32
+	}
+	t.Assert(litPixels > 500)
+	.Ok(.())
+}
+
+@Test
+fun TestMetalOffscreenInstancedSdfAndSprite120Hz(t: ^testing.Test) {
+	if !IsAvailable() {
+		t.Skip("wgpu_native shared library not available on host")
+		return
+	}
+	match RunLiveMetal120HzBenchmark(t) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("Metal offscreen render test failed: " + e.ToString())
+	}
+}

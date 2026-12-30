@@ -1,0 +1,253 @@
+//! WebGPU async queue synchronization, buffer readback mapping, and blend state helpers.
+
+import core.ffi
+import core.alloc
+import core.atomic
+import std.ffi as sffi
+
+/// Returns a standard straight-alpha `WGPUBlendState` (`SrcAlpha`, `OneMinusSrcAlpha`).
+pub fun MakeAlphaBlendState() -> WGPUBlendState {
+	WGPUBlendState{
+		color: WGPUBlendComponent{
+			operation: WGPUBlendOperation_Add
+			srcFactor: WGPUBlendFactor_SrcAlpha
+			dstFactor: WGPUBlendFactor_OneMinusSrcAlpha
+		}
+		alpha: WGPUBlendComponent{
+			operation: WGPUBlendOperation_Add
+			srcFactor: WGPUBlendFactor_One
+			dstFactor: WGPUBlendFactor_OneMinusSrcAlpha
+		}
+	}
+}
+
+struct QueueWorkDoneState {
+	done: atomic.U32
+	status: WGPUQueueWorkDoneStatus
+	messageLen: USize
+	message: Array[U8, 1024]
+}
+
+struct BufferMapState {
+	done: atomic.U32
+	status: WGPUMapAsyncStatus
+	messageLen: USize
+	message: Array[U8, 1024]
+}
+
+@NoGC
+fun OnQueueWorkDoneCallback(
+	status: WGPUQueueWorkDoneStatus,
+	message: WGPUStringView,
+	userdata1: ?*ffi.CVoid,
+	userdata2: ?*ffi.CVoid,
+) {
+	_ = userdata2
+	if let .Some(rawState) = userdata1 {
+		let state = rawState as *QueueWorkDoneState
+		// SAFETY: userdata1 points to a live heap-allocated QueueWorkDoneState; OffsetOf locates its message buffer.
+		let dst = unsafe {
+			rawState as *U8 + OffsetOf[QueueWorkDoneState]("message") as USize
+		}
+		let len = CopyCallbackMessage(message, dst, CALLBACK_MESSAGE_CAP)
+		// SAFETY: callback owns write access to payload fields prior to atomic completion publication.
+		unsafe {
+			state[0].status = status
+			state[0].messageLen = len
+		}
+		// SAFETY: atomic CompareExchange synchronizes ownership handoff with the waiting caller.
+		if !(unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_COMPLETED)) {
+			// SAFETY: caller timed out and abandoned rawState; reclaim it once here.
+			unsafe alloc.Free(rawState)
+		}
+	}
+}
+
+@NoGC
+fun OnBufferMapCallback(
+	status: WGPUMapAsyncStatus,
+	message: WGPUStringView,
+	userdata1: ?*ffi.CVoid,
+	userdata2: ?*ffi.CVoid,
+) {
+	_ = userdata2
+	if let .Some(rawState) = userdata1 {
+		let state = rawState as *BufferMapState
+		// SAFETY: userdata1 points to a live heap-allocated BufferMapState; OffsetOf locates its message buffer.
+		let dst = unsafe {
+			rawState as *U8 + OffsetOf[BufferMapState]("message") as USize
+		}
+		let len = CopyCallbackMessage(message, dst, CALLBACK_MESSAGE_CAP)
+		// SAFETY: callback owns write access to payload fields prior to atomic completion publication.
+		unsafe {
+			state[0].status = status
+			state[0].messageLen = len
+		}
+		// SAFETY: atomic CompareExchange synchronizes ownership handoff with the waiting caller.
+		if !(unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_COMPLETED)) {
+			// SAFETY: caller timed out and abandoned rawState; reclaim it once here.
+			unsafe alloc.Free(rawState)
+		}
+	}
+}
+
+def Queue {
+	/// Blocks until all previously submitted commands on this queue complete on the GPU.
+	pub fun WaitSubmittedWorkDone(self, instance: Instance) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		if !instance.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		// SAFETY: allocates raw heap storage for callback synchronization state; freed once completed or abandoned.
+		let state = match unsafe alloc.TryAlloc[QueueWorkDoneState](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate queue work-done state"))
+		}
+		// SAFETY: state is exclusively owned before registering the callback.
+		unsafe {
+			state[0].done = atomic.U32.New(REQUEST_DONE_PENDING)
+		}
+		let cbInfo = WGPUQueueWorkDoneCallbackInfo{
+			nextInChain: .None
+			mode: WGPUCallbackMode_AllowProcessEvents
+			callback: .Some(ffi.CFunc.Of(OnQueueWorkDoneCallback))
+			userdata1: .Some(state as *ffi.CVoid)
+			userdata2: .None
+		}
+		_ = self.state.api.wgpuQueueOnSubmittedWorkDone(self.state.raw, cbInfo)
+
+		var fastPolls: I32 = 0
+		var sleepPolls: I32 = 0
+		// SAFETY: state is live while REQUEST_DONE_PENDING is observed by this owner.
+		for unsafe state[0].done.Load() == REQUEST_DONE_PENDING && sleepPolls < REQUEST_POLL_LIMIT {
+			instance.ProcessEvents()
+			// SAFETY: state remains live until we observe completion or abandon it.
+			if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+				if fastPolls < 20000 {
+					fastPolls += 1
+				} else {
+					PollYieldMillis(1)
+					sleepPolls += 1
+				}
+			}
+		}
+		// SAFETY: check final state and atomically abandon if callback has not completed.
+		if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+			if unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_ABANDONED) {
+				return .Err(WgpuError.New(ERR_OPERATION_FAILED, "queue work-done wait timed out"))
+			}
+		}
+		// SAFETY: callback published REQUEST_DONE_COMPLETED; caller owns state exclusively.
+		let status = unsafe state[0].status
+		let msgLen = unsafe state[0].messageLen as I64
+		// SAFETY: message buffer is within QueueWorkDoneState and bounded by msgLen.
+		let msg = if msgLen > 0 {
+			unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[QueueWorkDoneState]("message") as USize, msgLen)
+		} else {
+			""
+		}
+		// SAFETY: state was allocated by alloc.TryAlloc and is freed once here.
+		unsafe alloc.Free(state)
+		if status != WGPUQueueWorkDoneStatus_Success {
+			let detail = if msg != "" {
+				msg
+			} else {
+				"wgpuQueueOnSubmittedWorkDone failed"
+			}
+			return .Err(WgpuError.FromStatus(ERR_OPERATION_FAILED, status, detail))
+		}
+		.Ok(.())
+	}
+}
+
+def Buffer {
+	/// Maps `[offset, offset + size)` for CPU read, copies its bytes into a `List[U8]`, and unmaps the buffer.
+	pub fun MapReadBytes(self, instance: Instance, offset: USize, size: USize) -> List[U8] ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "buffer has been released"))
+		}
+		if !instance.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		if size == 0 {
+			let empty: List[U8] = []
+			return .Ok(empty)
+		}
+		// SAFETY: allocates raw heap storage for callback synchronization state; freed once completed or abandoned.
+		let state = match unsafe alloc.TryAlloc[BufferMapState](1) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate buffer map state"))
+		}
+		// SAFETY: state is exclusively owned before registering the callback.
+		unsafe {
+			state[0].done = atomic.U32.New(REQUEST_DONE_PENDING)
+		}
+		let cbInfo = WGPUBufferMapCallbackInfo{
+			nextInChain: .None
+			mode: WGPUCallbackMode_AllowProcessEvents
+			callback: .Some(ffi.CFunc.Of(OnBufferMapCallback))
+			userdata1: .Some(state as *ffi.CVoid)
+			userdata2: .None
+		}
+		_ = self.state.api.wgpuBufferMapAsync(self.state.raw, WGPUMapMode_Read, offset, size, cbInfo)
+
+		var fastPolls: I32 = 0
+		var sleepPolls: I32 = 0
+		// SAFETY: state is live while REQUEST_DONE_PENDING is observed by this owner.
+		for unsafe state[0].done.Load() == REQUEST_DONE_PENDING && sleepPolls < REQUEST_POLL_LIMIT {
+			instance.ProcessEvents()
+			// SAFETY: state remains live until we observe completion or abandon it.
+			if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+				if fastPolls < 20000 {
+					fastPolls += 1
+				} else {
+					PollYieldMillis(1)
+					sleepPolls += 1
+				}
+			}
+		}
+		// SAFETY: check final state and atomically abandon if callback has not completed.
+		if unsafe state[0].done.Load() == REQUEST_DONE_PENDING {
+			if unsafe state[0].done.CompareExchange(REQUEST_DONE_PENDING, REQUEST_DONE_ABANDONED) {
+				return .Err(WgpuError.New(ERR_OPERATION_FAILED, "buffer map read timed out"))
+			}
+		}
+		// SAFETY: callback published REQUEST_DONE_COMPLETED; caller owns state exclusively.
+		let status = unsafe state[0].status
+		let msgLen = unsafe state[0].messageLen as I64
+		// SAFETY: message buffer is within BufferMapState and bounded by msgLen.
+		let msg = if msgLen > 0 {
+			unsafe sffi.StringFromBytes(state as *U8 + OffsetOf[BufferMapState]("message") as USize, msgLen)
+		} else {
+			""
+		}
+		// SAFETY: state was allocated by alloc.TryAlloc and is freed once here.
+		unsafe alloc.Free(state)
+		if status != WGPUMapAsyncStatus_Success {
+			let detail = if msg != "" {
+				msg
+			} else {
+				"wgpuBufferMapAsync failed"
+			}
+			return .Err(WgpuError.FromStatus(ERR_OPERATION_FAILED, status, detail))
+		}
+		defer self.Unmap()
+
+		let mappedPtr = match self.state.api.wgpuBufferGetConstMappedRange(self.state.raw, offset, size) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "wgpuBufferGetConstMappedRange returned null"))
+		}
+		let src = mappedPtr as *U8
+		let byteCount = size as I64
+		let out = List[U8].WithCapacity(byteCount)
+		var i: I64 = 0
+		for i < byteCount {
+			// SAFETY: mappedPtr covers size readable bytes while this buffer remains mapped until defer Unmap().
+			out.Push(unsafe src[i])
+			i += 1
+		}
+		.Ok(out)
+	}
+}

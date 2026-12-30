@@ -1,0 +1,540 @@
+//! WebGPU high-level `Texture`, `TextureView`, `Sampler`, `BindGroupLayout`, `BindGroup`,
+//! `PipelineLayout`, and `RenderPipeline` wrappers plus `Device` factory methods.
+
+import core.alloc
+
+/// Sentinel value indicating an unspecified 3D texture depth slice (`UINT32_MAX`).
+pub const WGPU_DEPTH_SLICE_UNDEFINED_VALUE: U32 = 0xFFFFFFFF
+
+/// Sentinel value indicating all remaining mip levels (`UINT32_MAX`).
+pub const WGPU_MIP_LEVEL_COUNT_UNDEFINED_VALUE: U32 = 0xFFFFFFFF
+
+/// Sentinel value indicating all remaining array layers (`UINT32_MAX`).
+pub const WGPU_ARRAY_LAYER_COUNT_UNDEFINED_VALUE: U32 = 0xFFFFFFFF
+
+/// Sentinel value indicating an unspecified texel copy stride (`UINT32_MAX`).
+pub const WGPU_COPY_STRIDE_UNDEFINED_VALUE: U32 = 0xFFFFFFFF
+
+/// Sentinel value extending a buffer map operation to the end of the buffer (`SIZE_MAX`).
+pub const WGPU_WHOLE_MAP_SIZE_VALUE: USize = -(1 as ISize) as USize
+
+// --- Texture & TextureView ---
+
+struct TextureState {
+	api: ^Api
+	raw: WGPUTexture
+}
+
+/// WebGPU GPU texture handle. Release with `defer tex.Release()`.
+pub struct Texture {
+	state: ^TextureState
+}
+
+def Texture {
+	/// Returns `true` if this texture has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUTexture` handle.
+	pub fun Raw(self) -> WGPUTexture {
+		self.state.raw
+	}
+
+	/// Returns the texture width in texels (or `0` if released).
+	pub fun Width(self) -> U32 {
+		if !self.IsValid() {
+			return 0
+		}
+		self.state.api.wgpuTextureGetWidth(self.state.raw)
+	}
+
+	/// Returns the texture height in texels (or `0` if released).
+	pub fun Height(self) -> U32 {
+		if !self.IsValid() {
+			return 0
+		}
+		self.state.api.wgpuTextureGetHeight(self.state.raw)
+	}
+
+	/// Returns the `WGPUTextureFormat` of this texture (or `Undefined` if released).
+	pub fun Format(self) -> WGPUTextureFormat {
+		if !self.IsValid() {
+			return WGPUTextureFormat_Undefined
+		}
+		self.state.api.wgpuTextureGetFormat(self.state.raw)
+	}
+
+	/// Creates a default full `TextureView` for this texture.
+	pub fun CreateView(self, label: String) -> TextureView ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "texture has been released"))
+		}
+		if label == "" {
+			let raw = self.state.api.wgpuTextureCreateView(self.state.raw, .None)
+			return match raw {
+				.Some(_) => .Ok(TextureView{ state: box TextureViewState{ api: self.state.api; raw: raw } })
+				.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuTextureCreateView returned null"))
+			}
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = WGPUTextureViewDescriptor{
+			nextInChain: .None
+			label: labelView
+			format: WGPUTextureFormat_Undefined
+			dimension: WGPUTextureViewDimension_Undefined
+			baseMipLevel: 0
+			mipLevelCount: WGPU_MIP_LEVEL_COUNT_UNDEFINED_VALUE
+			baseArrayLayer: 0
+			arrayLayerCount: WGPU_ARRAY_LAYER_COUNT_UNDEFINED_VALUE
+			aspect: WGPUTextureAspect_All
+			usage: WGPUTextureUsage_None
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = self.state.api.wgpuTextureCreateView(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(TextureView{ state: box TextureViewState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuTextureCreateView returned null"))
+		}
+	}
+
+	/// Explicitly destroys GPU memory backing this texture.
+	pub fun Destroy(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuTextureDestroy(self.state.raw)
+		}
+	}
+
+	/// Releases the underlying `WGPUTexture`. Safe to call multiple times.
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuTextureRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+struct TextureViewState {
+	api: ^Api
+	raw: WGPUTextureView
+}
+
+/// WebGPU texture view handle. Release with `defer view.Release()`.
+pub struct TextureView {
+	state: ^TextureViewState
+}
+
+def TextureView {
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	pub fun Raw(self) -> WGPUTextureView {
+		self.state.raw
+	}
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuTextureViewRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Sampler, BindGroupLayout, BindGroup, PipelineLayout, RenderPipeline ---
+
+struct SamplerState {
+	api: ^Api
+	raw: WGPUSampler
+}
+
+/// WebGPU texture sampler handle. Release with `defer sampler.Release()`.
+pub struct Sampler {
+	state: ^SamplerState
+}
+
+def Sampler {
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	pub fun Raw(self) -> WGPUSampler {
+		self.state.raw
+	}
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuSamplerRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+struct BindGroupLayoutState {
+	api: ^Api
+	raw: WGPUBindGroupLayout
+}
+
+/// WebGPU bind group layout handle. Release with `defer bgl.Release()`.
+pub struct BindGroupLayout {
+	state: ^BindGroupLayoutState
+}
+
+def BindGroupLayout {
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	pub fun Raw(self) -> WGPUBindGroupLayout {
+		self.state.raw
+	}
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBindGroupLayoutRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+struct BindGroupState {
+	api: ^Api
+	raw: WGPUBindGroup
+}
+
+/// WebGPU bind group handle. Release with `defer bg.Release()`.
+pub struct BindGroup {
+	state: ^BindGroupState
+}
+
+def BindGroup {
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	pub fun Raw(self) -> WGPUBindGroup {
+		self.state.raw
+	}
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuBindGroupRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+struct PipelineLayoutState {
+	api: ^Api
+	raw: WGPUPipelineLayout
+}
+
+/// WebGPU pipeline layout handle. Release with `defer layout.Release()`.
+pub struct PipelineLayout {
+	state: ^PipelineLayoutState
+}
+
+def PipelineLayout {
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	pub fun Raw(self) -> WGPUPipelineLayout {
+		self.state.raw
+	}
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuPipelineLayoutRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+struct RenderPipelineState {
+	api: ^Api
+	raw: WGPURenderPipeline
+}
+
+/// WebGPU compiled graphics render pipeline handle. Release with `defer pipe.Release()`.
+pub struct RenderPipeline {
+	state: ^RenderPipelineState
+}
+
+def RenderPipeline {
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	pub fun Raw(self) -> WGPURenderPipeline {
+		self.state.raw
+	}
+
+	/// Retrieves the bind group layout at `groupIndex` for this pipeline.
+	pub fun GetBindGroupLayout(self, groupIndex: U32) -> BindGroupLayout ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pipeline has been released"))
+		}
+		let raw = self.state.api.wgpuRenderPipelineGetBindGroupLayout(self.state.raw, groupIndex)
+		match raw {
+			.Some(_) => .Ok(BindGroupLayout{ state: box BindGroupLayoutState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuRenderPipelineGetBindGroupLayout returned null"))
+		}
+	}
+
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuRenderPipelineRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+// --- Device Rendering Resource Factories ---
+
+def Device {
+	/// Creates a 2D GPU `Texture` with single mip level and sample count 1.
+	pub fun CreateTexture(
+		self,
+		label: String,
+		width: U32,
+		height: U32,
+		format: WGPUTextureFormat,
+		usage: WGPUTextureUsage,
+	) -> Texture ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		if width == 0 || height == 0 {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "texture dimensions must be non-zero"))
+		}
+		if usage == WGPUTextureUsage_None {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "texture usage must not be WGPUTextureUsage_None"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = WGPUTextureDescriptor{
+			nextInChain: .None
+			label: labelView
+			usage: usage
+			dimension: WGPUTextureDimension_2D
+			size: WGPUExtent3D{ width: width; height: height; depthOrArrayLayers: 1 }
+			format: format
+			mipLevelCount: 1
+			sampleCount: 1
+			viewFormatCount: 0
+			viewFormats: .None
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = self.state.api.wgpuDeviceCreateTexture(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Texture{ state: box TextureState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateTexture returned null"))
+		}
+	}
+
+	/// Creates a texture `Sampler` with the requested filter and address modes.
+	pub fun CreateSampler(
+		self,
+		label: String,
+		magFilter: WGPUFilterMode,
+		minFilter: WGPUFilterMode,
+		addressMode: WGPUAddressMode,
+	) -> Sampler ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let desc = WGPUSamplerDescriptor{
+			nextInChain: .None
+			label: labelView
+			addressModeU: addressMode
+			addressModeV: addressMode
+			addressModeW: addressMode
+			magFilter: magFilter
+			minFilter: minFilter
+			mipmapFilter: WGPUMipmapFilterMode_Linear
+			lodMinClamp: 0.0
+			lodMaxClamp: 32.0
+			compare: WGPUCompareFunction_Undefined
+			maxAnisotropy: 1
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = self.state.api.wgpuDeviceCreateSampler(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Sampler{ state: box SamplerState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateSampler returned null"))
+		}
+	}
+
+	/// Creates a `BindGroupLayout` from `entries`.
+	pub fun CreateBindGroupLayout(
+		self,
+		label: String,
+		entries: List[WGPUBindGroupLayoutEntry],
+	) -> BindGroupLayout ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		var raw: WGPUBindGroupLayout = .None
+		fixed (entries) {
+			// SAFETY: entries is pinned by fixed and desc remains live on this stack frame for the synchronous FFI call.
+			let ptr: ?*WGPUBindGroupLayoutEntry = if entries.Len() > 0 {
+				.Some(unsafe entries.AsPtr())
+			} else {
+				.None
+			}
+			let desc = WGPUBindGroupLayoutDescriptor{
+				nextInChain: .None
+				label: labelView
+				entryCount: entries.Len() as USize
+				entries: ptr
+			}
+			// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+			raw = self.state.api.wgpuDeviceCreateBindGroupLayout(self.state.raw, .Some(unsafe &desc))
+		}
+		match raw {
+			.Some(_) => .Ok(BindGroupLayout{ state: box BindGroupLayoutState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateBindGroupLayout returned null"))
+		}
+	}
+
+	/// Creates a `BindGroup` matching `layout` and `entries`.
+	pub fun CreateBindGroup(
+		self,
+		label: String,
+		layout: BindGroupLayout,
+		entries: List[WGPUBindGroupEntry],
+	) -> BindGroup ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		if !layout.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "bind group layout has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		var raw: WGPUBindGroup = .None
+		fixed (entries) {
+			// SAFETY: entries is pinned by fixed and desc remains live on this stack frame for the synchronous FFI call.
+			let ptr: ?*WGPUBindGroupEntry = if entries.Len() > 0 {
+				.Some(unsafe entries.AsPtr())
+			} else {
+				.None
+			}
+			let desc = WGPUBindGroupDescriptor{
+				nextInChain: .None
+				label: labelView
+				layout: layout.state.raw
+				entryCount: entries.Len() as USize
+				entries: ptr
+			}
+			// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+			raw = self.state.api.wgpuDeviceCreateBindGroup(self.state.raw, .Some(unsafe &desc))
+		}
+		match raw {
+			.Some(_) => .Ok(BindGroup{ state: box BindGroupState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateBindGroup returned null"))
+		}
+	}
+
+	/// Creates a `PipelineLayout` from an ordered list of `BindGroupLayout`s.
+	pub fun CreatePipelineLayout(
+		self,
+		label: String,
+		bindGroupLayouts: List[BindGroupLayout],
+	) -> PipelineLayout ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let count = bindGroupLayouts.Len()
+		if count == 0 {
+			let desc = WGPUPipelineLayoutDescriptor{
+				nextInChain: .None
+				label: labelView
+				bindGroupLayoutCount: 0
+				bindGroupLayouts: .None
+				immediateSize: 0
+			}
+			// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+			let raw = self.state.api.wgpuDeviceCreatePipelineLayout(self.state.raw, .Some(unsafe &desc))
+			return match raw {
+				.Some(_) => .Ok(PipelineLayout{ state: box PipelineLayoutState{ api: self.state.api; raw: raw } })
+				.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreatePipelineLayout returned null"))
+			}
+		}
+		// SAFETY: allocates raw heap storage for count WGPUBindGroupLayout handles; freed via defer below.
+		let arr = match unsafe alloc.TryAlloc[WGPUBindGroupLayout](count) {
+			.Some(p) => p
+			.None => return .Err(WgpuError.New(ERR_OPERATION_FAILED, "failed to allocate pipeline layout handles"))
+		}
+		defer {
+			// SAFETY: arr was allocated by alloc.TryAlloc and is freed once after wgpuDeviceCreatePipelineLayout returns.
+			unsafe alloc.Free(arr)
+		}
+		var i: I64 = 0
+		for i < count {
+			if !bindGroupLayouts[i].IsValid() {
+				return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "bind group layout in pipeline layout has been released"))
+			}
+			// SAFETY: arr holds count elements and i is strictly in 0..count.
+			unsafe {
+				arr[i] = bindGroupLayouts[i].state.raw
+			}
+			i += 1
+		}
+		let desc = WGPUPipelineLayoutDescriptor{
+			nextInChain: .None
+			label: labelView
+			bindGroupLayoutCount: count as USize
+			bindGroupLayouts: .Some(arr)
+			immediateSize: 0
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = self.state.api.wgpuDeviceCreatePipelineLayout(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(PipelineLayout{ state: box PipelineLayoutState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreatePipelineLayout returned null"))
+		}
+	}
+
+	/// Creates a `RenderPipeline` from a `WGPURenderPipelineDescriptor`.
+	pub fun CreateRenderPipeline(self, desc: WGPURenderPipelineDescriptor) -> RenderPipeline ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = self.state.api.wgpuDeviceCreateRenderPipeline(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(RenderPipeline{ state: box RenderPipelineState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuDeviceCreateRenderPipeline returned null"))
+		}
+	}
+}

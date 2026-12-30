@@ -1,6 +1,7 @@
 //! Cross-platform `dynload`-backed dynamic WebGPU (`wgpu-native`) C API bindings.
 
 import dynload
+import std.os
 
 pub const ERR_LIBRARY_NOT_FOUND: I32 = -1
 pub const ERR_SYMBOL_NOT_FOUND: I32 = -2
@@ -68,10 +69,38 @@ pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: 
 	list
 }
 
-/// Returns candidate shared library paths for the current host, honoring `LIN_WGPU_LIB`.
+/// Returns candidate shared library paths for the current host, honoring `LIN_WGPU_LIB`,
+/// `WGPU_NATIVE_PATH`, platform defaults, and `$HOME/.local/lib/`.
 /// An explicit non-empty `overridePath` is used exclusively (no env/default fallback).
 pub fun CandidateLibraryPaths(overridePath: String) -> List[String] {
-	dynload.ResolveCandidates(overridePath, "LIN_WGPU_LIB", DefaultWgpuLibraryNames(dynload.HostOsName()))
+	if overridePath != "" {
+		return dynload.ResolveCandidates(overridePath, "LIN_WGPU_LIB", DefaultWgpuLibraryNames(dynload.HostOsName()))
+	}
+	let list: List[String] = []
+	if let .Some(v) = os.LookupEnv("LIN_WGPU_LIB") {
+		AppendUnique(list, v)
+	}
+	if let .Some(v) = os.LookupEnv("WGPU_NATIVE_PATH") {
+		AppendUnique(list, v)
+	}
+	let hostOs = dynload.HostOsName()
+	if hostOs == "macos" || hostOs == "darwin" {
+		if let .Some(home) = os.LookupEnv("HOME") {
+			if home != "" {
+				AppendUnique(list, home + "/.local/lib/libwgpu_native.dylib")
+			}
+		}
+	} else if hostOs != "windows" {
+		if let .Some(home) = os.LookupEnv("HOME") {
+			if home != "" {
+				AppendUnique(list, home + "/.local/lib/libwgpu_native.so")
+			}
+		}
+	}
+	for name in DefaultWgpuLibraryNames(hostOs) {
+		AppendUnique(list, name)
+	}
+	list
 }
 
 fun MapDynError(err: dynload.DynError) -> LoadError {
@@ -82,11 +111,11 @@ fun MapDynError(err: dynload.DynError) -> LoadError {
 		.Closed => LoadError.New(ERR_LIBRARY_NOT_FOUND, err.message)
 		.OpenFailed => LoadError.New(
 			ERR_LIBRARY_NOT_FOUND,
-			"unable to load wgpu_native shared library: " + err.message + "; set LIN_WGPU_LIB",
+			"unable to load wgpu_native shared library: " + err.message + "; set LIN_WGPU_LIB or WGPU_NATIVE_PATH",
 		)
 		.NoCandidates => LoadError.New(
 			ERR_LIBRARY_NOT_FOUND,
-			"unable to load wgpu_native shared library: " + err.message + "; set LIN_WGPU_LIB",
+			"unable to load wgpu_native shared library: " + err.message + "; set LIN_WGPU_LIB or WGPU_NATIVE_PATH",
 		)
 	}
 }

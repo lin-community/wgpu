@@ -1,0 +1,263 @@
+//! WebGPU `RenderPassEncoder`, `Queue.WriteTexture`, and `CommandEncoder` render/readback extensions.
+
+import core.ffi
+
+struct RenderPassEncoderState {
+	api: ^Api
+	raw: WGPURenderPassEncoder
+}
+
+/// Active WebGPU render pass encoder. Call `End()` and `defer pass.Release()`.
+pub struct RenderPassEncoder {
+	state: ^RenderPassEncoderState
+}
+
+def RenderPassEncoder {
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	pub fun Raw(self) -> WGPURenderPassEncoder {
+		self.state.raw
+	}
+
+	/// Binds `pipeline` for subsequent draw commands in this render pass.
+	pub fun SetPipeline(self, pipeline: RenderPipeline) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pass encoder has been released"))
+		}
+		if !pipeline.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pipeline has been released"))
+		}
+		self.state.api.wgpuRenderPassEncoderSetPipeline(self.state.raw, pipeline.state.raw)
+		.Ok(.())
+	}
+
+	/// Binds `group` at `groupIndex` with no dynamic offsets.
+	pub fun SetBindGroup(self, groupIndex: U32, group: BindGroup) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pass encoder has been released"))
+		}
+		if !group.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "bind group has been released"))
+		}
+		self.state.api.wgpuRenderPassEncoderSetBindGroup(self.state.raw, groupIndex, group.state.raw, 0, .None)
+		.Ok(.())
+	}
+
+	/// Binds a vertex or instance buffer slice at `slot`.
+	pub fun SetVertexBuffer(self, slot: U32, buffer: Buffer, offset: U64, size: U64) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pass encoder has been released"))
+		}
+		if !buffer.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "vertex buffer has been released"))
+		}
+		self.state.api.wgpuRenderPassEncoderSetVertexBuffer(self.state.raw, slot, buffer.state.raw, offset, size)
+		.Ok(.())
+	}
+
+	/// Sets the active scissor clip rectangle in framebuffer pixels.
+	pub fun SetScissorRect(self, x: U32, y: U32, width: U32, height: U32) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pass encoder has been released"))
+		}
+		self.state.api.wgpuRenderPassEncoderSetScissorRect(self.state.raw, x, y, width, height)
+		.Ok(.())
+	}
+
+	/// Sets the active viewport transform.
+	pub fun SetViewport(
+		self,
+		x: F32,
+		y: F32,
+		width: F32,
+		height: F32,
+		minDepth: F32,
+		maxDepth: F32,
+	) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pass encoder has been released"))
+		}
+		self.state.api.wgpuRenderPassEncoderSetViewport(self.state.raw, x, y, width, height, minDepth, maxDepth)
+		.Ok(.())
+	}
+
+	/// Records a non-indexed instanced draw call.
+	pub fun Draw(self, vertexCount: U32, instanceCount: U32, firstVertex: U32, firstInstance: U32) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pass encoder has been released"))
+		}
+		self.state.api.wgpuRenderPassEncoderDraw(self.state.raw, vertexCount, instanceCount, firstVertex, firstInstance)
+		.Ok(.())
+	}
+
+	/// Ends recording commands for this render pass.
+	pub fun End(self) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render pass encoder has been released"))
+		}
+		self.state.api.wgpuRenderPassEncoderEnd(self.state.raw)
+		.Ok(.())
+	}
+
+	/// Releases the underlying `WGPURenderPassEncoder`. Safe to call multiple times.
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuRenderPassEncoderRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
+
+def Queue {
+	/// Uploads pixel/texel bytes from `data` into `texture` starting at `(0, 0, 0)`.
+	pub fun WriteTexture(
+		self,
+		texture: Texture,
+		data: List[U8],
+		bytesPerRow: U32,
+		rowsPerImage: U32,
+		width: U32,
+		height: U32,
+	) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "queue has been released"))
+		}
+		if !texture.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "target texture has been released"))
+		}
+		if width == 0 || height == 0 {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "texture write dimensions must be non-zero"))
+		}
+		let dst = WGPUTexelCopyTextureInfo{
+			texture: texture.state.raw
+			mipLevel: 0
+			origin: WGPUOrigin3D{ x: 0; y: 0; z: 0 }
+			aspect: WGPUTextureAspect_All
+		}
+		let layout = WGPUTexelCopyBufferLayout{ offset: 0; bytesPerRow: bytesPerRow; rowsPerImage: rowsPerImage }
+		let extent = WGPUExtent3D{ width: width; height: height; depthOrArrayLayers: 1 }
+		fixed (data) {
+			// SAFETY: data is pinned by fixed for the duration of this synchronous FFI call.
+			let ptr: ?*ffi.CVoid = if data.Len() > 0 {
+				.Some((unsafe data.AsPtr()) as *ffi.CVoid)
+			} else {
+				.None
+			}
+			// SAFETY: dst, layout, and extent remain live on this stack frame for the duration of this synchronous FFI call.
+			let dstPtr = unsafe &dst
+			// SAFETY: layout remains live on this stack frame for the duration of this synchronous FFI call.
+			let layoutPtr = unsafe &layout
+			// SAFETY: extent remains live on this stack frame for the duration of this synchronous FFI call.
+			let extentPtr = unsafe &extent
+			self.state.api.wgpuQueueWriteTexture(
+				self.state.raw,
+				.Some(dstPtr),
+				ptr,
+				data.Len() as USize,
+				.Some(layoutPtr),
+				.Some(extentPtr),
+			)
+		}
+		.Ok(.())
+	}
+}
+
+def CommandEncoder {
+	/// Begins a single-color-attachment render pass targeting `view`.
+	pub fun BeginRenderPass(
+		self,
+		label: String,
+		view: TextureView,
+		loadOp: WGPULoadOp,
+		storeOp: WGPUStoreOp,
+		clearColor: WGPUColor,
+	) -> RenderPassEncoder ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		if !view.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "render target texture view has been released"))
+		}
+		let labelView = AllocStringView(label)
+		defer FreeStringView(labelView)
+		let colorAtt = WGPURenderPassColorAttachment{
+			nextInChain: .None
+			view: view.state.raw
+			depthSlice: WGPU_DEPTH_SLICE_UNDEFINED_VALUE
+			resolveTarget: .None
+			loadOp: loadOp
+			storeOp: storeOp
+			clearValue: clearColor
+		}
+		// SAFETY: colorAtt remains live on this stack frame for the duration of the synchronous FFI call.
+		let colorAttPtr = unsafe &colorAtt
+		let desc = WGPURenderPassDescriptor{
+			nextInChain: .None
+			label: labelView
+			colorAttachmentCount: 1
+			colorAttachments: .Some(colorAttPtr)
+			depthStencilAttachment: .None
+			occlusionQuerySet: .None
+			timestampWrites: .None
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = self.state.api.wgpuCommandEncoderBeginRenderPass(self.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(RenderPassEncoder{ state: box RenderPassEncoderState{ api: self.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuCommandEncoderBeginRenderPass returned null"))
+		}
+	}
+
+	/// Encodes a GPU texture-to-buffer copy for CPU readback (`bytesPerRow` must be a multiple of 256).
+	pub fun CopyTextureToBuffer(
+		self,
+		texture: Texture,
+		dstBuffer: Buffer,
+		bytesPerRow: U32,
+		rowsPerImage: U32,
+		width: U32,
+		height: U32,
+	) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "command encoder has been released"))
+		}
+		if !texture.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "source texture has been released"))
+		}
+		if !dstBuffer.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "destination buffer has been released"))
+		}
+		if width == 0 || height == 0 {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "copy dimensions must be non-zero"))
+		}
+		let srcInfo = WGPUTexelCopyTextureInfo{
+			texture: texture.state.raw
+			mipLevel: 0
+			origin: WGPUOrigin3D{ x: 0; y: 0; z: 0 }
+			aspect: WGPUTextureAspect_All
+		}
+		let dstInfo = WGPUTexelCopyBufferInfo{
+			layout: WGPUTexelCopyBufferLayout{ offset: 0; bytesPerRow: bytesPerRow; rowsPerImage: rowsPerImage }
+			buffer: dstBuffer.state.raw
+		}
+		let extent = WGPUExtent3D{ width: width; height: height; depthOrArrayLayers: 1 }
+		// SAFETY: srcInfo remains live on this stack frame for the duration of this synchronous FFI call.
+		let srcPtr = unsafe &srcInfo
+		// SAFETY: dstInfo remains live on this stack frame for the duration of this synchronous FFI call.
+		let dstPtr = unsafe &dstInfo
+		// SAFETY: extent remains live on this stack frame for the duration of this synchronous FFI call.
+		let extentPtr = unsafe &extent
+		self.state.api.wgpuCommandEncoderCopyTextureToBuffer(
+			self.state.raw,
+			.Some(srcPtr),
+			.Some(dstPtr),
+			.Some(extentPtr),
+		)
+		.Ok(.())
+	}
+}

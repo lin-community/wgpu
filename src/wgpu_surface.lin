@@ -1,0 +1,268 @@
+//! WebGPU high-level `Surface`, `SurfaceConfig`, and `SurfaceTexture` wrappers.
+
+import core.ffi
+
+/// Returns a human-readable name for a `WGPUSurfaceGetCurrentTextureStatus` value.
+pub fun SurfaceTextureStatusName(status: WGPUSurfaceGetCurrentTextureStatus) -> String {
+	match status {
+		1 => "SuccessOptimal"
+		2 => "SuccessSuboptimal"
+		3 => "Timeout"
+		4 => "Outdated"
+		5 => "Lost"
+		6 => "Error"
+		_ => "Unknown"
+	}
+}
+
+/// Configuration parameters for `Surface.Configure`.
+pub struct SurfaceConfig {
+	pub format: WGPUTextureFormat
+	pub usage: WGPUTextureUsage
+	pub width: U32
+	pub height: U32
+	pub presentMode: WGPUPresentMode
+	pub alphaMode: WGPUCompositeAlphaMode
+}
+
+def SurfaceConfig {
+	/// Builds a default render-attachment surface configuration using `Fifo` presentation and `Auto` alpha.
+	pub fun Default(width: U32, height: U32, format: WGPUTextureFormat) -> SurfaceConfig {
+		SurfaceConfig{
+			format: format
+			usage: WGPUTextureUsage_RenderAttachment
+			width: width
+			height: height
+			presentMode: WGPUPresentMode_Fifo
+			alphaMode: WGPUCompositeAlphaMode_Auto
+		}
+	}
+}
+
+/// Acquired swapchain texture and status returned by `Surface.GetCurrentTexture`.
+pub struct SurfaceTexture {
+	pub texture: Texture
+	pub status: WGPUSurfaceGetCurrentTextureStatus
+}
+
+def SurfaceTexture {
+	/// Returns `true` when the surface texture was acquired optimally or suboptimally.
+	pub fun IsSuccess(self) -> Bool {
+		self.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
+			self.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal
+	}
+
+	/// Returns `true` when the swapchain should be reconfigured soon.
+	pub fun IsSuboptimal(self) -> Bool {
+		self.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal
+	}
+
+	/// Releases the acquired surface `Texture`. Safe to call multiple times.
+	pub fun Release(self) {
+		self.texture.Release()
+	}
+}
+
+struct SurfaceState {
+	api: ^Api
+	raw: WGPUSurface
+}
+
+/// Native windowing surface handle (`CAMetalLayer`, Win32 `HWND`, Xlib, Wayland). Release with `defer surface.Release()`.
+pub struct Surface {
+	state: ^SurfaceState
+}
+
+def Surface {
+	/// Creates a WebGPU surface backed by a macOS/iOS `CAMetalLayer` pointer.
+	pub fun CreateFromMetalLayer(instance: Instance, metalLayer: *ffi.CVoid) -> Surface ! WgpuError {
+		if !instance.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		let source = WGPUSurfaceSourceMetalLayer{
+			chain: WGPUChainedStruct{ next: .None; sType: WGPUSType_SurfaceSourceMetalLayer }
+			layer: .Some(metalLayer)
+		}
+		// SAFETY: source remains live on this stack frame for the duration of the synchronous FFI call.
+		let desc = WGPUSurfaceDescriptor{
+			nextInChain: .Some((unsafe &source) as *WGPUChainedStruct)
+			label: EmptyStringView()
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = instance.state.api.wgpuInstanceCreateSurface(instance.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Surface{ state: box SurfaceState{ api: instance.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuInstanceCreateSurface (MetalLayer) returned null"))
+		}
+	}
+
+	/// Creates a WebGPU surface backed by a Win32 `HINSTANCE` and `HWND`.
+	pub fun CreateFromWin32(instance: Instance, hinstance: *ffi.CVoid, hwnd: *ffi.CVoid) -> Surface ! WgpuError {
+		if !instance.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		let source = WGPUSurfaceSourceWindowsHWND{
+			chain: WGPUChainedStruct{ next: .None; sType: WGPUSType_SurfaceSourceWindowsHWND }
+			hinstance: .Some(hinstance)
+			hwnd: .Some(hwnd)
+		}
+		// SAFETY: source remains live on this stack frame for the duration of the synchronous FFI call.
+		let desc = WGPUSurfaceDescriptor{
+			nextInChain: .Some((unsafe &source) as *WGPUChainedStruct)
+			label: EmptyStringView()
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = instance.state.api.wgpuInstanceCreateSurface(instance.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Surface{ state: box SurfaceState{ api: instance.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuInstanceCreateSurface (Win32) returned null"))
+		}
+	}
+
+	/// Creates a WebGPU surface backed by an X11/Xlib `Display*` and `Window` handle.
+	pub fun CreateFromXlib(instance: Instance, display: *ffi.CVoid, window: U64) -> Surface ! WgpuError {
+		if !instance.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		let source = WGPUSurfaceSourceXlibWindow{
+			chain: WGPUChainedStruct{ next: .None; sType: WGPUSType_SurfaceSourceXlibWindow }
+			display: .Some(display)
+			window: window
+		}
+		// SAFETY: source remains live on this stack frame for the duration of the synchronous FFI call.
+		let desc = WGPUSurfaceDescriptor{
+			nextInChain: .Some((unsafe &source) as *WGPUChainedStruct)
+			label: EmptyStringView()
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = instance.state.api.wgpuInstanceCreateSurface(instance.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Surface{ state: box SurfaceState{ api: instance.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuInstanceCreateSurface (Xlib) returned null"))
+		}
+	}
+
+	/// Creates a WebGPU surface backed by a Wayland `wl_display*` and `wl_surface*`.
+	pub fun CreateFromWayland(instance: Instance, display: *ffi.CVoid, surface: *ffi.CVoid) -> Surface ! WgpuError {
+		if !instance.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "instance has been released"))
+		}
+		let source = WGPUSurfaceSourceWaylandSurface{
+			chain: WGPUChainedStruct{ next: .None; sType: WGPUSType_SurfaceSourceWaylandSurface }
+			display: .Some(display)
+			surface: .Some(surface)
+		}
+		// SAFETY: source remains live on this stack frame for the duration of the synchronous FFI call.
+		let desc = WGPUSurfaceDescriptor{
+			nextInChain: .Some((unsafe &source) as *WGPUChainedStruct)
+			label: EmptyStringView()
+		}
+		// SAFETY: desc remains live on this stack frame for the duration of the synchronous FFI call.
+		let raw = instance.state.api.wgpuInstanceCreateSurface(instance.state.raw, .Some(unsafe &desc))
+		match raw {
+			.Some(_) => .Ok(Surface{ state: box SurfaceState{ api: instance.state.api; raw: raw } })
+			.None => .Err(WgpuError.New(ERR_CREATION_FAILED, "wgpuInstanceCreateSurface (Wayland) returned null"))
+		}
+	}
+
+	/// Returns `true` if this surface has not been released.
+	pub fun IsValid(self) -> Bool {
+		match self.state.raw {
+			.Some(_) => true
+			.None => false
+		}
+	}
+
+	/// Returns the underlying `WGPUSurface` handle.
+	pub fun Raw(self) -> WGPUSurface {
+		self.state.raw
+	}
+
+	/// Configures swapchain parameters for rendering to this surface with `device`.
+	pub fun Configure(self, device: Device, config: SurfaceConfig) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "surface has been released"))
+		}
+		if !device.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "device has been released"))
+		}
+		if config.width == 0 || config.height == 0 {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "surface dimensions must be non-zero"))
+		}
+		if config.usage == WGPUTextureUsage_None {
+			return .Err(WgpuError.New(ERR_INVALID_ARGUMENT, "surface usage must not be WGPUTextureUsage_None"))
+		}
+		let rawCfg = WGPUSurfaceConfiguration{
+			nextInChain: .None
+			device: device.state.raw
+			format: config.format
+			usage: config.usage
+			width: config.width
+			height: config.height
+			viewFormatCount: 0
+			viewFormats: .None
+			alphaMode: config.alphaMode
+			presentMode: config.presentMode
+		}
+		// SAFETY: rawCfg remains live on this stack frame for the duration of the synchronous FFI call.
+		self.state.api.wgpuSurfaceConfigure(self.state.raw, .Some(unsafe &rawCfg))
+		.Ok(.())
+	}
+
+	/// Removes the active swapchain configuration from this surface.
+	pub fun Unconfigure(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuSurfaceUnconfigure(self.state.raw)
+		}
+	}
+
+	/// Acquires the next drawable texture from this surface.
+	pub fun GetCurrentTexture(self) -> SurfaceTexture ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "surface has been released"))
+		}
+		var out = WGPUSurfaceTexture{
+			nextInChain: .None
+			texture: .None
+			status: WGPUSurfaceGetCurrentTextureStatus_Error
+		}
+		// SAFETY: out remains live on this stack frame and is populated by wgpuSurfaceGetCurrentTexture.
+		self.state.api.wgpuSurfaceGetCurrentTexture(self.state.raw, .Some(unsafe &out))
+		let okStatus = out.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
+			out.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal
+		if !okStatus {
+			return .Err(WgpuError.FromStatus(
+				ERR_OPERATION_FAILED,
+				out.status,
+				"wgpuSurfaceGetCurrentTexture failed: " + SurfaceTextureStatusName(out.status),
+			))
+		}
+		match out.texture {
+			.Some(_) => .Ok(SurfaceTexture{
+				texture: Texture{ state: box TextureState{ api: self.state.api; raw: out.texture } }
+				status: out.status
+			})
+			.None => .Err(WgpuError.FromStatus(ERR_OPERATION_FAILED, out.status, "wgpuSurfaceGetCurrentTexture returned null texture"))
+		}
+	}
+
+	/// Presents the current acquired surface texture to the display.
+	pub fun Present(self) -> Unit ! WgpuError {
+		if !self.IsValid() {
+			return .Err(WgpuError.New(ERR_OBJECT_RELEASED, "surface has been released"))
+		}
+		let status = self.state.api.wgpuSurfacePresent(self.state.raw)
+		if status != WGPUStatus_Success {
+			return .Err(WgpuError.FromStatus(ERR_OPERATION_FAILED, status, "wgpuSurfacePresent failed"))
+		}
+		.Ok(.())
+	}
+
+	/// Releases the underlying `WGPUSurface`. Safe to call multiple times.
+	pub fun Release(self) {
+		if let .Some(_) = self.state.raw {
+			self.state.api.wgpuSurfaceRelease(self.state.raw)
+			self.state.raw = .None
+		}
+	}
+}
