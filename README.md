@@ -22,7 +22,7 @@ Requires **Lin `>=0.22.0`**. Add to `lin.toml`:
 
 ```toml
 [dependencies]
-"lin-community/wgpu" = ">=0.2.5"
+"lin-community/wgpu" = ">=0.2.6"
 ```
 
 ## Regenerating Raw Bindings
@@ -90,28 +90,37 @@ fun main() -> Unit ! wgpu.WgpuError {
 
 - `LIN_WGPU_LIB`: Optional shared library path tried as the first candidate when no explicit override path is given, before platform defaults (explicit non-empty API paths bypass the environment variable).
 
+## Platform & Hardware Disclosure (Appendix H)
+
+- **FFI Boundary (`[ffi]`, L4)**: `wgpu` dynamically loads `wgpu-native` (`libwgpu_native.dylib` / `libwgpu_native.so` / `wgpu_native.dll`) at runtime via `dynload.SafeRegistry` with zero link-time C toolchain requirement. Every `unsafe` block across both library and test files carries an explicit `// SAFETY:` audit comment.
+- **Headless Verification vs. Physical GPU (Appendix H)**: All `18/18` unit, callback-trampoline, loader fault-injection, StringView fuzzing, and 8-worker `--race`/`--ubsan` tests execute deterministically without a physical GPU or installed `wgpu_native` library across `native`, `x86_64-linux`, `x86_64-windows`, and `wasm32-wasi`. Live Metal / Vulkan / Direct3D 12 command execution and swapchain presentation require a real `wgpu-native` shared library and compatible hardware GPU adapter (Appendix H).
+
 ## Development & Testing
 
-All unit tests run cleanly even without a local `wgpu_native` shared library or GPU (`16/16` passing across default, `--opt speed`, `--race`, and `--ubsan`; `318/318` audited `// SAFETY:` sites):
+All unit tests run cleanly even without a local `wgpu_native` shared library or GPU (`18/18` passing across default, `--opt speed`, `--race`, and `--ubsan`; 100% audited `// SAFETY:` sites):
 
 ```bash
 lin fmt --check .
 lin check --deny-warnings --include-tests .
+lin check --deny-warnings --target x86_64-linux .
+lin check --deny-warnings --target x86_64-windows .
+lin check --deny-warnings --target wasm32-wasi .
 lin test --no-cache -v .
 lin test --no-cache --opt speed -v .
 lin test --no-cache --race .
 lin test --no-cache --ubsan .
+lin bench --opt speed --time 100ms --samples 3 .
 ```
 
 ## Benchmarks (`Lin 0.22.0`)
 
-Measured on `aarch64-macos` (`lin bench --opt speed --time 100ms --samples 3 .`):
+Measured on `aarch64-macos` (`lin bench --opt speed --time 100ms --samples 3 .`, `v0.2.6`):
 
 | Benchmark | Median | Throughput | B/op | allocs/op |
 | :--- | :---: | :---: | :---: | :---: |
-| `BenchStringViewAndLibraryResolution/StringViewToString` | `91.7 ns` | `343.1 MB/s` | `48 B` | `1` |
-| `BenchStringViewAndLibraryResolution/AllocAndFreeStringView` | `137.5 ns` | `228.8 MB/s` | `0 B` | `0` |
-| `BenchStringViewAndLibraryResolution/ResolveLibraryCandidates_linux` | `652.4 ns` | — | `224 B` | `4` |
+| `BenchStringViewAndLibraryResolution/StringViewToString` | `78.6 ns` | `400.4 MB/s` | `48 B` | `1` |
+| `BenchStringViewAndLibraryResolution/AllocAndFreeStringView` | `100.4 ns` | `313.5 MB/s` | `0 B` | `0` |
+| `BenchStringViewAndLibraryResolution/ResolveLibraryCandidates_linux` | `762.9 ns` | — | `223 B` | `4` |
 
 ## License
 

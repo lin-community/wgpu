@@ -1,0 +1,189 @@
+//! Bounded-memory StringView churn fuzzing and multi-worker `--race` / `--ubsan`
+//! loader + callback trampoline fault-injection tests for `wgpu`.
+@file:When(BuildTarget.IS_TEST)
+
+import core.alloc
+import core.atomic
+import core.ffi
+import std.sync
+import std.testing
+
+fun NextWgpuRng(state: U64) -> U64 {
+	var x = state
+	x = x ^ (x << 13u64)
+	x = x ^ (x >> 7u64)
+	x = x ^ (x << 17u64)
+	x
+}
+
+@Test
+fun TestStringViewChurnAndBoundaryFuzz(t: ^testing.Test) {
+	// 512 alloc -> decode -> free cycles across empty, ASCII, UTF-8, interior-NUL, and long strings.
+	var rng: U64 = 0x7767707546555A5Au64
+	var i: I64 = 0
+	for i < 512 {
+		rng = NextWgpuRng(rng)
+		let mode = (rng % 5u64) as I64
+		if mode == 0 {
+			let v = AllocStringView("")
+			t.Equal(v.length, 0 as USize)
+			t.Equal(StringViewToString(v), "")
+			FreeStringView(v)
+		} else if mode == 1 {
+			let sb = StringBuilder.New()
+			let len = ((rng >> 8u64) % 96u64) as I64 + 1
+			var k: I64 = 0
+			for k < len {
+				rng = NextWgpuRng(rng)
+				sb.AppendByte((33u64 + rng % 90u64) as U8)
+				k += 1
+			}
+			let expected = sb.Build()
+			let v = AllocStringView(expected)
+			t.Equal(v.length, expected.Len() as USize)
+			t.Equal(StringViewToString(v), expected)
+			FreeStringView(v)
+		} else if mode == 2 {
+			let expected = "着色器-wgsl-pipeline-" + i.ToString()
+			let v = AllocStringView(expected)
+			t.Equal(StringViewToString(v), expected)
+			FreeStringView(v)
+		} else if mode == 3 {
+			let sb = StringBuilder.New()
+			sb.Append("prefix")
+			sb.AppendByte(0u8)
+			sb.Append("suffix")
+			let v = AllocStringView(sb.Build())
+			t.Equal(v.length, 0 as USize)
+			t.Equal(StringViewToString(v), "")
+			FreeStringView(v)
+		} else {
+			// Null-pointer views with arbitrary lengths must safely return "".
+			let badLen = ((rng >> 12u64) % 65536u64) as USize
+			t.Equal(StringViewToString(StringViewFromPtr(.None, badLen)), "")
+			t.Equal(StringViewToString(NullTerminatedStringView(.None)), "")
+		}
+		i += 1
+	}
+}
+
+struct WgpuRaceAudit {
+	completed: I64
+	allOk: Bool
+}
+
+@Test
+fun TestConcurrentLoaderAndCallbackTrampolineRace(t: ^testing.Test) {
+	let adapterCb = match RequestAdapterCallbackPtr() {
+		.Some(f) => f
+		.None => {
+			t.Fail("RequestAdapterCallbackPtr returned None")
+			return
+		}
+	}
+	let deviceCb = match RequestDeviceCallbackPtr() {
+		.Some(f) => f
+		.None => {
+			t.Fail("RequestDeviceCallbackPtr returned None")
+			return
+		}
+	}
+
+	let lock = Mutex[WgpuRaceAudit].New(WgpuRaceAudit{ completed: 0; allOk: true })
+	let wg = sync.WaitGroup.New()
+
+	var w: I64 = 0
+	for w < 8 {
+		wg.Add(1)
+		let workerId = w
+		_ = spawn {
+			var ok = true
+			var iter: I64 = 0
+			for iter < 16 {
+				let cands = ResolveLibraryCandidates("", "/nonexistent/wgpu_" + workerId.ToString() + ".so", "linux")
+				if cands.Len() == 0 {
+					ok = false
+				}
+				match LoadLibraryFrom("/nonexistent/wgpu_missing_" + workerId.ToString() + "_" + iter.ToString() + ".so") {
+					.Ok(_) => {
+						ok = false
+					}
+					.Err(err) => {
+						if err.code != ERR_LIBRARY_NOT_FOUND {
+							ok = false
+						}
+					}
+				}
+				_ = IsAvailable()
+
+				// SAFETY: Allocates one worker-private `AdapterRequestState` freed immediately after callback verification.
+				match unsafe alloc.TryAlloc[AdapterRequestState](1) {
+					.Some(st) => {
+						// SAFETY: Initializes atomic completion flag on worker-private `AdapterRequestState`.
+						unsafe {
+							st[0].done = atomic.U32.New(0)
+						}
+						let msg = "worker-" + workerId.ToString() + "-iter-" + iter.ToString()
+						let view = AllocStringView(msg)
+						// SAFETY: `view` and `st` stay live across the synchronous trampoline call.
+						unsafe {
+							adapterCb(WGPURequestAdapterStatus_Unavailable, .None, view, .Some(st as *ffi.CVoid), .None)
+						}
+						FreeStringView(view)
+						if AdapterStateMessage(st as *ffi.CVoid) != msg {
+							ok = false
+						}
+						// SAFETY: Worker-private `AdapterRequestState` is freed once after callback completion.
+						unsafe alloc.Free(st)
+					}
+					.None => {
+						ok = false
+					}
+				}
+
+				// SAFETY: Allocates one worker-private `DeviceRequestState` freed immediately after callback verification.
+				match unsafe alloc.TryAlloc[DeviceRequestState](1) {
+					.Some(dst) => {
+						// SAFETY: Initializes atomic completion flag on worker-private `DeviceRequestState`.
+						unsafe {
+							dst[0].done = atomic.U32.New(0)
+						}
+						let dmsg = "dev-fault-" + workerId.ToString()
+						let dview = AllocStringView(dmsg)
+						// SAFETY: `dview` and `dst` stay live across the synchronous trampoline call.
+						unsafe {
+							deviceCb(WGPURequestDeviceStatus_Error, .None, dview, .Some(dst as *ffi.CVoid), .None)
+						}
+						FreeStringView(dview)
+						if DeviceStateMessage(dst as *ffi.CVoid) != dmsg {
+							ok = false
+						}
+						// SAFETY: Worker-private `DeviceRequestState` is freed once after callback completion.
+						unsafe alloc.Free(dst)
+					}
+					.None => {
+						ok = false
+					}
+				}
+				iter += 1
+			}
+
+			lock.With { st =>
+				st.completed += 1
+				if !ok {
+					st.allOk = false
+				}
+			}
+			wg.Done()
+		}
+
+		w += 1
+	}
+
+	wg.Wait()
+	let audit = lock.With { st =>
+		WgpuRaceAudit{ completed: st.completed; allOk: st.allOk }
+	}
+	t.Equal(audit.completed, 8)
+	t.Assert(audit.allOk)
+}

@@ -107,6 +107,7 @@ fun TestStringViewHelpers(t: ^testing.Test) {
 		.None => panic "ToCString failed"
 	}
 	defer {
+		// SAFETY: `raw` was allocated by `sffi.ToCString` and is freed once on scope exit.
 		unsafe alloc.Free(raw)
 	}
 	let nulView = NullTerminatedStringView(.Some(raw))
@@ -150,6 +151,7 @@ fun TestInteriorNulAndZeroByteBoundaries(t: ^testing.Test) {
 
 	match sffi.ToCString("a\0b") {
 		.Some(p) => {
+			// SAFETY: If `ToCString` unexpectedly returned a buffer, free it before failing the test.
 			unsafe alloc.Free(p)
 			t.Fail("ToCString accepted interior NUL")
 		}
@@ -162,6 +164,7 @@ fun TestInteriorNulAndZeroByteBoundaries(t: ^testing.Test) {
 		.None => panic "ToCString failed"
 	}
 	defer {
+		// SAFETY: `one` was allocated by `sffi.ToCString` and is freed once on scope exit.
 		unsafe alloc.Free(one)
 	}
 	t.Equal(StringViewToString(StringViewFromPtr(.Some(one), 0)), "")
@@ -249,38 +252,47 @@ fun TestErrorTypesAndFormatting(t: ^testing.Test) {
 
 fun AdapterStateMessage(rawState: *ffi.CVoid) -> String {
 	let state = rawState as *AdapterRequestState
+	// SAFETY: `rawState` points to a live test-owned `AdapterRequestState` allocated with `TryAlloc`.
 	let len = unsafe state[0].messageLen as I64
 	if len <= 0 {
 		return ""
 	}
+	// SAFETY: Pointer arithmetic stays within the `message` inline byte array of `AdapterRequestState`.
 	let dst = unsafe {
 		rawState as *U8 + OffsetOf[AdapterRequestState]("message") as USize
 	}
+	// SAFETY: `dst` points to `len <= CALLBACK_MESSAGE_CAP` initialized UTF-8 bytes copied by the callback.
 	unsafe sffi.StringFromBytes(dst, len)
 }
 
 fun DeviceStateMessage(rawState: *ffi.CVoid) -> String {
 	let state = rawState as *DeviceRequestState
+	// SAFETY: `rawState` points to a live test-owned `DeviceRequestState` allocated with `TryAlloc`.
 	let len = unsafe state[0].messageLen as I64
 	if len <= 0 {
 		return ""
 	}
+	// SAFETY: Pointer arithmetic stays within the `message` inline byte array of `DeviceRequestState`.
 	let dst = unsafe {
 		rawState as *U8 + OffsetOf[DeviceRequestState]("message") as USize
 	}
+	// SAFETY: `dst` points to `len <= CALLBACK_MESSAGE_CAP` initialized UTF-8 bytes copied by the callback.
 	unsafe sffi.StringFromBytes(dst, len)
 }
 
 @Test
 fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	// Exercise adapter request C callback trampoline without requiring a native DLL.
+	// SAFETY: Allocates one zero-initialized `AdapterRequestState` freed by `defer` below.
 	let adapterState = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
 		.Some(p) => p
 		.None => panic "adapter state allocation failed"
 	}
 	defer {
+		// SAFETY: `adapterState` was allocated by `TryAlloc` and is freed once after callback completion.
 		unsafe alloc.Free(adapterState)
 	}
+	// SAFETY: Initializes the atomic completion flag on the freshly allocated `adapterState`.
 	unsafe {
 		adapterState[0].done = atomic.U32.New(0)
 	}
@@ -290,24 +302,30 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 		.Some(f) => f
 		.None => panic "RequestAdapterCallbackPtr returned None"
 	}
+	// SAFETY: Invokes the exported C callback trampoline directly with valid `msgView` and `adapterState`.
 	unsafe {
 		adapterCb(WGPURequestAdapterStatus_Unavailable, .None, msgView, .Some(adapterState as *ffi.CVoid), .None)
 	}
 	// Free the C callback's message storage BEFORE reading: the callback must have
 	// copied the PassedWithoutOwnership message into callback state synchronously.
 	FreeStringView(msgView)
+	// SAFETY: `adapterState` remains live until `defer` runs; reads atomic completion flag and status.
 	t.Equal(unsafe adapterState[0].done.Load(), 1 as U32)
+	// SAFETY: `adapterState` remains live until `defer` runs; status was written synchronously by callback.
 	t.Equal(unsafe adapterState[0].status, WGPURequestAdapterStatus_Unavailable)
 	t.Equal(AdapterStateMessage(adapterState as *ffi.CVoid), "no vulkan driver")
 
 	// Exercise device request C callback trampoline.
+	// SAFETY: Allocates one zero-initialized `DeviceRequestState` freed by `defer` below.
 	let deviceState = match unsafe alloc.TryAlloc[DeviceRequestState](1) {
 		.Some(p) => p
 		.None => panic "device state allocation failed"
 	}
 	defer {
+		// SAFETY: `deviceState` was allocated by `TryAlloc` and is freed once after callback completion.
 		unsafe alloc.Free(deviceState)
 	}
+	// SAFETY: Initializes the atomic completion flag on the freshly allocated `deviceState`.
 	unsafe {
 		deviceState[0].done = atomic.U32.New(0)
 	}
@@ -316,22 +334,28 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 		.Some(f) => f
 		.None => panic "RequestDeviceCallbackPtr returned None"
 	}
+	// SAFETY: Invokes the exported C callback trampoline directly with valid `devMsg` and `deviceState`.
 	unsafe {
 		deviceCb(WGPURequestDeviceStatus_Error, .None, devMsg, .Some(deviceState as *ffi.CVoid), .None)
 	}
 	FreeStringView(devMsg)
+	// SAFETY: `deviceState` remains live until `defer` runs; reads atomic completion flag.
 	t.Equal(unsafe deviceState[0].done.Load(), 1 as U32)
+	// SAFETY: `deviceState` remains live until `defer` runs; status was written synchronously by callback.
 	t.Equal(unsafe deviceState[0].status, WGPURequestDeviceStatus_Error)
 	t.Equal(DeviceStateMessage(deviceState as *ffi.CVoid), "device limit exceeded")
 
 	// NUL-terminated (WGPU_STRLEN) callback messages are copied too.
+	// SAFETY: Allocates one `AdapterRequestState` freed by `defer` below.
 	let nulState = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
 		.Some(p) => p
 		.None => panic "nul state allocation failed"
 	}
 	defer {
+		// SAFETY: `nulState` was allocated by `TryAlloc` and is freed once on scope exit.
 		unsafe alloc.Free(nulState)
 	}
+	// SAFETY: Initializes the atomic completion flag on `nulState`.
 	unsafe {
 		nulState[0].done = atomic.U32.New(0)
 	}
@@ -339,6 +363,7 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 		.Some(p) => p
 		.None => panic "ToCString failed"
 	}
+	// SAFETY: `cstr` is a valid NUL-terminated C string freed right after synchronous callback return.
 	unsafe {
 		adapterCb(
 			WGPURequestAdapterStatus_Error,
@@ -352,13 +377,16 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 	t.Equal(AdapterStateMessage(nulState as *ffi.CVoid), "nul-terminated-wgpu-error")
 
 	// Overlong callback messages are truncated safely into fixed callback storage.
+	// SAFETY: Allocates one `AdapterRequestState` freed by `defer` below.
 	let longState = match unsafe alloc.TryAlloc[AdapterRequestState](1) {
 		.Some(p) => p
 		.None => panic "long state allocation failed"
 	}
 	defer {
+		// SAFETY: `longState` was allocated by `TryAlloc` and is freed once on scope exit.
 		unsafe alloc.Free(longState)
 	}
+	// SAFETY: Initializes the atomic completion flag on `longState`.
 	unsafe {
 		longState[0].done = atomic.U32.New(0)
 	}
@@ -369,6 +397,7 @@ fun TestCallbackTrampolinesOffline(t: ^testing.Test) {
 		i += 1
 	}
 	let bigView = AllocStringView(big)
+	// SAFETY: `bigView` and `longState` are valid for the synchronous callback invocation.
 	unsafe {
 		adapterCb(WGPURequestAdapterStatus_Error, .None, bigView, .Some(longState as *ffi.CVoid), .None)
 	}

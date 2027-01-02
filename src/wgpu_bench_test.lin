@@ -12,6 +12,7 @@ fun BenchStringViewAndLibraryResolution(b: ^testing.Bench) {
 		.None => panic "ToCString failed"
 	}
 	defer {
+		// SAFETY: `raw` was allocated by `sffi.ToCString` and is freed once when the benchmark exits.
 		unsafe alloc.Free(raw)
 	}
 	let view = StringViewFromPtr(.Some(raw), payload.Len() as USize)

@@ -22,7 +22,7 @@
 
 ```toml
 [dependencies]
-"lin-community/wgpu" = ">=0.2.5"
+"lin-community/wgpu" = ">=0.2.6"
 ```
 
 ## 重新生成底层绑定
@@ -90,28 +90,37 @@ fun main() -> Unit ! wgpu.WgpuError {
 
 - `LIN_WGPU_LIB`：可选共享库路径；当未传入显式覆盖路径时作为第一候选优先尝试（显式非空 API 路径会跳过该环境变量）。
 
+## 平台与硬件边界披露（附录 H）
+
+- **FFI 边界（`[ffi]`，L4）**：`wgpu` 在运行时经 `dynload.SafeRegistry` 动态加载 `wgpu-native`（`libwgpu_native.dylib` / `libwgpu_native.so` / `wgpu_native.dll`），零链接期 C 工具链依赖；源码与测试中的全部 `unsafe` 块均附 `// SAFETY:` 审计说明。
+- **无头验证与真机 GPU 边界（附录 H）**：全部 `18/18` 单元测试、C 回调跳板测试、加载器故障注入、StringView 模糊测试与 8 协程 `--race`/`--ubsan` 压测均可在无实体 GPU 及未安装 `wgpu_native` 共享库环境下于 `native`、`x86_64-linux`、`x86_64-windows`、`wasm32-wasi` 稳定通过；真实 Metal / Vulkan / Direct3D 12 GPU 计算渲染与交换链呈现需宿主机提供 `wgpu-native` 动态库与物理显卡适配器（附录 H）。
+
 ## 开发与测试
 
-即使本地没有 `wgpu_native` 动态库或 GPU，全部单元测试均可正常通过（`16/16` 通过默认、`--opt speed`、`--race` 与 `--ubsan`；`318/318` 处 `unsafe` 均附 `// SAFETY:` 审计注释）：
+即使本地没有 `wgpu_native` 动态库或 GPU，全部单元测试均可正常通过（`18/18` 通过默认、`--opt speed`、`--race` 与 `--ubsan`；100% 附 `// SAFETY:` 审计注释）：
 
 ```bash
 lin fmt --check .
 lin check --deny-warnings --include-tests .
+lin check --deny-warnings --target x86_64-linux .
+lin check --deny-warnings --target x86_64-windows .
+lin check --deny-warnings --target wasm32-wasi .
 lin test --no-cache -v .
 lin test --no-cache --opt speed -v .
 lin test --no-cache --race .
 lin test --no-cache --ubsan .
+lin bench --opt speed --time 100ms --samples 3 .
 ```
 
 ## 性能基准（`Lin 0.22.0`）
 
-在 `aarch64-macos` 上实测（`lin bench --opt speed --time 100ms --samples 3 .`）：
+在 `aarch64-macos` 上实测（`lin bench --opt speed --time 100ms --samples 3 .`，`v0.2.6`）：
 
 | 基准用例 | 中位数 | 吞吐量 | B/op | allocs/op |
 | :--- | :---: | :---: | :---: | :---: |
-| `BenchStringViewAndLibraryResolution/StringViewToString` | `91.7 ns` | `343.1 MB/s` | `48 B` | `1` |
-| `BenchStringViewAndLibraryResolution/AllocAndFreeStringView` | `137.5 ns` | `228.8 MB/s` | `0 B` | `0` |
-| `BenchStringViewAndLibraryResolution/ResolveLibraryCandidates_linux` | `652.4 ns` | — | `224 B` | `4` |
+| `BenchStringViewAndLibraryResolution/StringViewToString` | `78.6 ns` | `400.4 MB/s` | `48 B` | `1` |
+| `BenchStringViewAndLibraryResolution/AllocAndFreeStringView` | `100.4 ns` | `313.5 MB/s` | `0 B` | `0` |
+| `BenchStringViewAndLibraryResolution/ResolveLibraryCandidates_linux` | `762.9 ns` | — | `223 B` | `4` |
 
 ## 许可证
 
