@@ -59,14 +59,21 @@ jobs:
         run: lin fmt --check .
 
       - name: Type check
-        run: lin check --deny-warnings .
+        run: lin check --deny-warnings --include-tests .
 
       - name: Run tests
         run: lin test --no-cache -v .
 
+      - name: Run tests (opt speed)
+        run: lin test --no-cache --opt speed -v .
+
       - name: Race tests
         if: runner.os == 'Linux'
         run: lin test --no-cache --race .
+
+      - name: UBSan tests
+        if: runner.os == 'Linux'
+        run: lin test --no-cache --ubsan .
 
       - name: Hard <=600L file-size gate
         if: runner.os == 'Linux'
@@ -118,7 +125,13 @@ jobs:
         run: lin fmt --check .
 
       - name: Type check
-        run: lin check --deny-warnings .
+        run: lin check --deny-warnings --include-tests .
 
       - name: Run tests
         run: lin test --no-cache -v .
+
+      - name: Run tests (opt speed)
+        run: lin test --no-cache --opt speed -v .
+
+      - name: UBSan tests
+        run: lin test --no-cache --ubsan .

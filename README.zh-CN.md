@@ -2,13 +2,13 @@
 
 [English](README.md) | 简体中文
 
-基于 `core.ffi` 与 [`lin-community/dynload`](https://github.com/lin-community/dynload)（`>=0.1.5`）动态加载的 [Lin](https://github.com/linlang-dev/lin)（`>=0.22.0`）WebGPU (`wgpu-native`) C API 绑定与惯用封装，覆盖 GPU 计算与渲染。
+基于 `core.ffi` 与 [`lin-community/dynload`](https://github.com/lin-community/dynload)（`>=0.1.7`）动态加载的 [Lin](https://github.com/linlang-dev/lin)（`>=0.22.0`）WebGPU (`wgpu-native`) C API 绑定与惯用封装，覆盖 GPU 计算与渲染。
 
 底层绑定（`src/raw.lin`）由标准 WebGPU C 头文件（`headers/webgpu.h`、`webgpu-native/webgpu-headers`）生成，零链接期 C 工具链依赖。
 
 ## 特性
 
-- **动态加载（`core.ffi` + `dynload >=0.1.5`）**：运行时通过 `dynload.Open`、`dynload.Sym`、`dynload.ResolveCandidates` 与 `dynload.SafeRegistry` 加载 `wgpu_native`（`0.2.0` 已迁移至 `dynload` 与 `core.alloc`），支持跨平台候选库名（`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`）与 `LIN_WGPU_LIB` 环境变量覆盖。
+- **动态加载（`core.ffi` + `dynload >=0.1.7`）**：运行时通过 `dynload.Open`、`dynload.Sym`、`dynload.ResolveCandidates` 与 `dynload.SafeRegistry` 加载 `wgpu_native`（`0.2.0` 已迁移至 `dynload` 与 `core.alloc`），支持跨平台候选库名（`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`）与 `LIN_WGPU_LIB` 环境变量覆盖。
 - **惯用 `defer` 资源管理**：`Instance`、`Adapter`、`Device`、`Queue`、`Buffer`、`ShaderModule`、`CommandEncoder` 与 `CommandBuffer` 均提供幂等的 `Release()` 方法，天然配合 Lin `defer`。
 - **安全的 `WGPUStringView` 辅助函数**：提供 `EmptyStringView`、`NullTerminatedStringView`、`StringViewFromPtr`、`StringViewToString`（同时支持非 NUL 结尾切片长度与 `WGPU_STRLEN`）以及 `AllocStringView`/`FreeStringView`。
 - **结构化错误处理**：`WgpuError` 封装动态库加载错误（`ERR_LIBRARY_NOT_FOUND` / `ERR_SYMBOL_NOT_FOUND`）、已释放句柄防护（`ERR_OBJECT_RELEASED`）、参数校验及原生 WebGPU 状态码。
@@ -22,7 +22,7 @@
 
 ```toml
 [dependencies]
-"lin-community/wgpu" = "0.2.0"
+"lin-community/wgpu" = ">=0.2.5"
 ```
 
 ## 重新生成底层绑定
@@ -92,13 +92,26 @@ fun main() -> Unit ! wgpu.WgpuError {
 
 ## 开发与测试
 
-即使本地没有 `wgpu_native` 动态库或 GPU，全部单元测试均可正常通过：
+即使本地没有 `wgpu_native` 动态库或 GPU，全部单元测试均可正常通过（`16/16` 通过默认、`--opt speed`、`--race` 与 `--ubsan`；`318/318` 处 `unsafe` 均附 `// SAFETY:` 审计注释）：
 
 ```bash
 lin fmt --check .
-lin check --deny-warnings .
+lin check --deny-warnings --include-tests .
 lin test --no-cache -v .
+lin test --no-cache --opt speed -v .
+lin test --no-cache --race .
+lin test --no-cache --ubsan .
 ```
+
+## 性能基准（`Lin 0.22.0`）
+
+在 `aarch64-macos` 上实测（`lin bench --opt speed --time 100ms --samples 3 .`）：
+
+| 基准用例 | 中位数 | 吞吐量 | B/op | allocs/op |
+| :--- | :---: | :---: | :---: | :---: |
+| `BenchStringViewAndLibraryResolution/StringViewToString` | `91.7 ns` | `343.1 MB/s` | `48 B` | `1` |
+| `BenchStringViewAndLibraryResolution/AllocAndFreeStringView` | `137.5 ns` | `228.8 MB/s` | `0 B` | `0` |
+| `BenchStringViewAndLibraryResolution/ResolveLibraryCandidates_linux` | `652.4 ns` | — | `224 B` | `4` |
 
 ## 许可证
 

@@ -4,11 +4,11 @@ English | [简体中文](README.zh-CN.md)
 
 WebGPU (`wgpu-native`) C API dynamic FFI bindings and idiomatic [Lin](https://github.com/linlang-dev/lin) (`>=0.22.0`) wrappers for GPU compute and rendering.
 
-Raw bindings (`src/raw.lin`) are generated from the standard WebGPU C header (`headers/webgpu.h`, `webgpu-native/webgpu-headers`) and backed by `core.ffi` + [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.5`) with zero link-time C toolchain dependency.
+Raw bindings (`src/raw.lin`) are generated from the standard WebGPU C header (`headers/webgpu.h`, `webgpu-native/webgpu-headers`) and backed by `core.ffi` + [`lin-community/dynload`](https://github.com/lin-community/dynload) (`>=0.1.7`) with zero link-time C toolchain dependency.
 
 ## Features
 
-- **Dynamic Loading (`core.ffi` + `dynload >=0.1.5`)**: Loads `wgpu_native` at runtime using `dynload.Open`, `dynload.Sym`, `dynload.ResolveCandidates`, and `dynload.SafeRegistry` (migrated in `0.2.0` along with `core.alloc`), with cross-platform candidates (`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`) and `LIN_WGPU_LIB` override.
+- **Dynamic Loading (`core.ffi` + `dynload >=0.1.7`)**: Loads `wgpu_native` at runtime using `dynload.Open`, `dynload.Sym`, `dynload.ResolveCandidates`, and `dynload.SafeRegistry` (migrated in `0.2.0` along with `core.alloc`), with cross-platform candidates (`wgpu_native.dll` / `libwgpu_native.so` / `libwgpu_native.dylib`) and `LIN_WGPU_LIB` override.
 - **Idiomatic `defer` Resource Management**: `Instance`, `Adapter`, `Device`, `Queue`, `Buffer`, `ShaderModule`, `CommandEncoder`, and `CommandBuffer` all provide idempotent `Release()` methods designed for Lin's `defer`.
 - **Safe `WGPUStringView` Helpers**: `EmptyStringView`, `NullTerminatedStringView`, `StringViewFromPtr`, `StringViewToString` (supporting both explicit non-NUL-terminated slices and `WGPU_STRLEN`), and `AllocStringView`/`FreeStringView`.
 - **Structured Error Handling**: `WgpuError` wraps dynamic library load errors (`ERR_LIBRARY_NOT_FOUND` / `ERR_SYMBOL_NOT_FOUND`), released-handle guards (`ERR_OBJECT_RELEASED`), argument validation, and native WebGPU status codes.
@@ -22,7 +22,7 @@ Requires **Lin `>=0.22.0`**. Add to `lin.toml`:
 
 ```toml
 [dependencies]
-"lin-community/wgpu" = "0.2.0"
+"lin-community/wgpu" = ">=0.2.5"
 ```
 
 ## Regenerating Raw Bindings
@@ -92,13 +92,26 @@ fun main() -> Unit ! wgpu.WgpuError {
 
 ## Development & Testing
 
-All unit tests run cleanly even without a local `wgpu_native` shared library or GPU:
+All unit tests run cleanly even without a local `wgpu_native` shared library or GPU (`16/16` passing across default, `--opt speed`, `--race`, and `--ubsan`; `318/318` audited `// SAFETY:` sites):
 
 ```bash
 lin fmt --check .
-lin check --deny-warnings .
+lin check --deny-warnings --include-tests .
 lin test --no-cache -v .
+lin test --no-cache --opt speed -v .
+lin test --no-cache --race .
+lin test --no-cache --ubsan .
 ```
+
+## Benchmarks (`Lin 0.22.0`)
+
+Measured on `aarch64-macos` (`lin bench --opt speed --time 100ms --samples 3 .`):
+
+| Benchmark | Median | Throughput | B/op | allocs/op |
+| :--- | :---: | :---: | :---: | :---: |
+| `BenchStringViewAndLibraryResolution/StringViewToString` | `91.7 ns` | `343.1 MB/s` | `48 B` | `1` |
+| `BenchStringViewAndLibraryResolution/AllocAndFreeStringView` | `137.5 ns` | `228.8 MB/s` | `0 B` | `0` |
+| `BenchStringViewAndLibraryResolution/ResolveLibraryCandidates_linux` | `652.4 ns` | — | `224 B` | `4` |
 
 ## License
 
